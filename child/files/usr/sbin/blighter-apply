@@ -285,8 +285,6 @@ def render_rules(mode, allow_lines, block_lines, discord=None, home=None, opera=
     if opera is None:
         opera = opera_blocked()
     control = control_state()
-    # The port limit first (none under Open all), as squid.conf had it before 1.4.0.
-    head += domains.port_rules(control)
     if control != domains.CONTROL_FILTERED:
         # Block all / Open all: the filters are kept on disk but not used.
         return head + domains.control_rules(control, home["allowed"], home["subnets"])
@@ -426,6 +424,8 @@ def cmd_set():
     discord_changed = discord != discord_allowed()
     home_changed = home != home_net()
     opera_changed = opera != opera_blocked()
+    # The firewall's direct ports follow the mode under Filtered (since 1.4.0).
+    mode_changed = mode != read_mode()
 
     write(ALLOW_FILE, "\n".join(allow) + "\n")
     write(BLOCK_FILE, "\n".join(block) + "\n")
@@ -457,7 +457,7 @@ def cmd_set():
                    "BLOCK_OPERA": "yes" if opera else "no"})
         if opera_changed:
             message += " Opera downloads " + ("blocked." if opera else "allowed.")
-    if discord_changed or home_changed:
+    if discord_changed or home_changed or mode_changed:
         fw_code, fw_msg = apply_firewall_options()
         if discord_changed:
             message += " Discord " + ("allowed." if discord else "blocked.")

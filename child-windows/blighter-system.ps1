@@ -11,6 +11,10 @@
 #     ALLOWED by default so every program (games, the Store, Xbox...) can get
 #     out; the browsers still use Squid, so browsing is still recorded.
 #     Filtered and Block all block it again.
+#   * Under Filtered (since 1.4.0) direct non-web traffic follows the Filters
+#     tab's mode: block list - every port except 80/443 may go out; allow
+#     list - ports 1-1023 except 80/443 (BR-Direct-TCP / -UDP).  Web traffic
+#     (80/443) always has to go through Squid, whichever program sends it.
 #   * Allowed out: squid.exe (the filter itself), Windows' own services
 #     (DNS, DHCP, time, Windows Update, Defender, network status check),
 #     ping, and - unless switched off - UDP 50000-65535 (Discord voice/video;
@@ -115,6 +119,8 @@ function Get-SquidRoot {
 $SquidRoot = Get-SquidRoot
 $SquidExe  = Join-Path $SquidRoot "bin\squid.exe"
 $SquidSvc  = Join-Path $SquidRoot "bin\Diladele.Squid.Service.exe"
+# The Filters tab's mode, written by blighter-apply.py (block list if missing).
+$ModeFile  = Join-Path $SquidRoot "etc\squid\blighter\mode"
 
 function Read-ChildConf {
     $c = @{ CHILD_USER = ""; CHILD_SID = ""; ALLOW_VOICE_UDP = "yes"; HOME_NET_ALLOWED = "yes"; HOME_NETS = "" }
@@ -158,6 +164,20 @@ function Get-WantedRules([bool]$voice) {
     )
     if ($voice) {
         $rules += @{ Name = "BR-Voice"; Display = "Blighter: Discord voice/video (UDP 50000-65535)"; Protocol = "UDP"; RemotePort = "50000-65535" }
+    }
+    # Direct (non-web) traffic under Filtered, by the Filters tab's mode
+    # (since 1.4.0).  Web ports 80 and 443 are never included: web traffic
+    # from every program has to go through Squid, so the lists apply to it.
+    #   block list ("allow all, block some"): every other port
+    #   allow list ("block all, allow some"): ports 1-1023 only (Discord
+    #   voice above as its switch says)
+    # Open all needs no rule (outgoing is allowed by default); Block all gets none.
+    if ($control -eq "filtered") {
+        $ports = if ($allowList) { @("1-79", "81-442", "444-1023") } else { @("1-79", "81-442", "444-65535") }
+        $what = if ($allowList) { "ports 1-1023 except web" } else { "all ports except web" }
+        foreach ($proto in "TCP", "UDP") {
+            $rules += @{ Name = "BR-Direct-$proto"; Display = "Blighter: direct $proto, $what (Filtered)"; Protocol = $proto; RemotePort = $ports }
+        }
     }
     if ($HomeNets.Count) {
         $rules += @{ Name = "BR-HomeNet"; Display = "Blighter: home network (printers, NAS...)"; RemoteAddress = $HomeNets }
@@ -245,6 +265,7 @@ function Enable-Firewall([bool]$voice, [bool]$force = $true) {
     foreach ($r in Get-WantedRules $voice) { Set-BlighterRule $r "Outbound" $force }
     if (-not $voice) { Remove-NetFirewallRule -Name "BR-Voice" -ErrorAction SilentlyContinue }
     if (-not $HomeNets.Count) { Remove-NetFirewallRule -Name "BR-HomeNet" -ErrorAction SilentlyContinue }
+    if ($control -ne "filtered") { Remove-NetFirewallRule -Name "BR-Direct-TCP", "BR-Direct-UDP" -ErrorAction SilentlyContinue }
     Set-BlighterRule (Get-SshRule) "Inbound" $force
     # Windows' own OpenSSH rule allows port 22 from anywhere on every profile - ours replaces it.
     # (Not recorded with the others: removal restores it from the "before" state.)
@@ -605,6 +626,7 @@ elseif (Test-Path (Join-Path $StateDir "open")) { $control = "open" }   # 1.2.x 
 $voice = switch ($control) { "open" { $true } "block" { $false } default { $conf.ALLOW_VOICE_UDP -ne "no" } }
 # Open all (since 1.4.0): outgoing traffic allowed by default - see Set-OutboundDefault.
 $open = ($control -eq "open")
+$allowList = ("$(Get-Content $ModeFile -TotalCount 1 -ErrorAction SilentlyContinue)".Trim() -eq "block-all-allow-some")
 function Test-Off { return (Test-Path $OffFlag) -or (Test-Path $LegacyOff) }
 function Clear-Off { Remove-Item $OffFlag, $LegacyOff -Force -ErrorAction SilentlyContinue }
 # Home network subnets, only while the switch is on (checked again by the helper).
@@ -678,7 +700,7 @@ switch ($Action) {
         try { Update-SshAddresses } catch { Write-BLog "ERROR (SSH rule): $($_.Exception.Message)" }
         if (Test-Off) { Write-BLog "Settings saved; they take effect when Blighter is switched back on."; return }
         $wanted = @(Get-WantedRules $voice)
-        foreach ($n in "BR-Voice", "BR-HomeNet") {
+        foreach ($n in "BR-Voice", "BR-HomeNet", "BR-Direct-TCP", "BR-Direct-UDP") {
             $r = $wanted | Where-Object { $_.Name -eq $n }
             if ($r) { Set-BlighterRule $r "Outbound" $true }
             else { Remove-NetFirewallRule -Name $n -ErrorAction SilentlyContinue }
@@ -691,7 +713,8 @@ switch ($Action) {
         }
         Write-BLog ("Firewall options: Discord voice " + $(if ($voice) { "on" } else { "off" }) +
                     "; home network " + $(if ($HomeNets.Count) { $HomeNets -join " " } else { "off" }) +
-                    "; outgoing " + $(if ($open) { "allowed (Open all)" } else { "blocked except Squid" }) + ".")
+                    "; outgoing " + $(if ($open) { "allowed (Open all)" } elseif ($control -ne "filtered") { "blocked except Squid" }
+                                      elseif ($allowList) { "ports 1-1023 except web (allow list)" } else { "all but web (block list)" }) + ".")
     }
     "netinfo" {
         $out = @()

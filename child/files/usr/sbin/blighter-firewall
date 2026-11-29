@@ -12,8 +12,12 @@
 #     the parent app's Controls tab)
 #   - the home network (HOME_NETS) when HOME_NET_ALLOWED=yes - printers, NAS
 #     drives and so on; Blighter controls internet access only
-# Everything else (direct web access, QUIC, game servers, VPNs...) is
-# rejected - under Filtered and Block all.  Under Open all (since 1.4.0) the
+#   - under Filtered (since 1.4.0), direct non-web traffic by the Filters
+#     tab's mode (/etc/squid/blighter/mode): block list - every TCP/UDP
+#     port except 80 and 443; allow list - ports 1-1023 except 80 and 443.
+#     Web ports always have to go through Squid, so the lists apply to
+#     every program's web traffic.
+# Everything else is rejected - under Filtered and Block all.  Under Open all (since 1.4.0) the
 # last rule accepts instead, so EVERYTHING the child runs can get out (games,
 # app stores, any port); the browsers still use Squid, so browsing is still
 # recorded.  Squid itself runs as the "proxy" user, so it is unaffected.
@@ -32,6 +36,7 @@
 set -euo pipefail
 CONF=/etc/blighter/child.conf
 CONTROL_FILE=/etc/blighter/control
+MODE_FILE=/etc/squid/blighter/mode
 
 start() {
     [ -r "$CONF" ] || { echo "Missing $CONF - run blighter-setup first" >&2; exit 1; }
@@ -53,6 +58,17 @@ start() {
     LAST='counter reject with icmpx admin-prohibited comment "Child direct access blocked"'
     if [ "$CONTROL" = "open" ]; then
         LAST='counter accept comment "Open all - everything allowed"'
+    fi
+    # Direct non-web ports under Filtered, by the filter mode.
+    DIRECT=""
+    if [ "$CONTROL" = "filtered" ]; then
+        MODE=allow-all-block-some
+        [ -r "$MODE_FILE" ] && read -r MODE _ < "$MODE_FILE" || true
+        if [ "$MODE" = "block-all-allow-some" ]; then
+            DIRECT='meta l4proto { tcp, udp } th dport { 1-79, 81-442, 444-1023 } accept comment "Allow list: ports 1-1023 except web"'
+        else
+            DIRECT='meta l4proto { tcp, udp } th dport { 1-79, 81-442, 444-65535 } accept comment "Block list: all ports except web"'
+        fi
     fi
     VOICE=""
     if [ "$VOICE_ON" = "yes" ]; then
@@ -82,6 +98,7 @@ table inet blighter {
         udp dport 53 accept
         tcp dport 53 accept
         $VOICE
+        $DIRECT
         $HOME4
         $HOME6
         $LAST

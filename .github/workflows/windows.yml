@@ -478,8 +478,7 @@ jobs:
           $bad = @(Get-NetFirewallProfile -Profile Domain, Private, Public | Where-Object { "$($_.DefaultOutboundAction)" -ne "Allow" })
           if ($bad.Count) { throw "Open all: outgoing not allowed by default ($($bad.Name -join ','))" }
           $g = & $h get | ConvertFrom-Json
-          if ($g.rules_conf -match "Safe_ports") { throw "Open all kept Squid's port limit" }
-          Write-Host "OK: Open all - direct access works, no Squid port limit"
+          Write-Host "OK: Open all - direct access works"
           # The Enforce task must not block it again under Open all.
           Start-ScheduledTask -TaskPath "\Blighter Restrictor\" -TaskName "Enforce"
           Start-Sleep -Seconds 45
@@ -521,8 +520,23 @@ jobs:
           if (-not (Through https://example.org)) { throw "Filtered blocked an unlisted site" }
           NoDirect
           $g = & $h get | ConvertFrom-Json
-          if (-not ($g.rules_conf -match "deny !Safe_ports")) { throw "Filtered: Squid's port limit missing from rules.conf" }
-          Write-Host "OK: Filtered - the block list, port limit and firewall block apply again"
+          if ($g.rules_conf -match "Safe_ports") { throw "Squid port limit still in rules.conf" }
+          Write-Host "OK: Filtered - the block list and the firewall's web block apply again"
+          # Since 1.4.0 direct non-web traffic follows the filter mode.
+          function DirectPorts { (Get-NetFirewallRule -Name BR-Direct-TCP -ErrorAction SilentlyContinue | Get-NetFirewallPortFilter).RemotePort -join "," }
+          function Tcp([string]$hostName, [int]$port) { $c = New-Object Net.Sockets.TcpClient; try { $c.ConnectAsync($hostName, $port).Wait(8000) -and $c.Connected } catch { $false } finally { $c.Close() } }
+          if ((DirectPorts) -ne "1-79,81-442,444-65535") { throw "block list: direct ports $(DirectPorts)" }
+          if (-not (Tcp 1.1.1.1 853)) { throw "block list: direct non-web port 853 blocked" }
+          Write-Host "OK: block list - direct non-web traffic allowed, web ports via Squid only"
+          $r = '{"mode":"block-all-allow-some","allow":[".example.org"],"block":[],"discord":false}' | & $h set | ConvertFrom-Json
+          if (-not $r.ok) { throw "set allow list failed: $($r.message)" }
+          if ((DirectPorts) -ne "1-79,81-442,444-1023") { throw "allow list: direct ports $(DirectPorts)" }
+          if (-not (Tcp 1.1.1.1 853)) { throw "allow list: direct port 853 blocked" }
+          if (Voice) { throw "allow list with Discord off left the voice rule on" }
+          NoDirect
+          Write-Host "OK: allow list - direct ports 1-1023 except web only"
+          $r = '{"mode":"allow-all-block-some","allow":[],"block":[".example.com"],"discord":false}' | & $h set | ConvertFrom-Json
+          if ((DirectPorts) -ne "1-79,81-442,444-65535") { throw "back to block list: direct ports $(DirectPorts)" }
           # Log child out: testkid is not logged in on the runner
           $r = & $h logout | ConvertFrom-Json
           Write-Host "logout: $($r.message)"

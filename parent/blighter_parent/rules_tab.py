@@ -5,8 +5,12 @@
 # them as you type (same rules as the PC), and apply them.  Applying
 # sends the lists to the PC, which checks them with Squid and reloads,
 # or restores the previous rules if Squid rejects them.
-#   Mode "Allow all, block some"  -> only the Block list is used
-#   Mode "Block all, allow some"  -> only the Allow list is used
+#   Mode "Allow all, block some"  -> only the Block list is used; non-web
+#                                    traffic (games, voice...) may go out
+#   Mode "Block all, allow some"  -> only the Allow list is used; non-web
+#                                    traffic only on ports 1-1023
+#   (The PC's firewall follows the mode since 1.4.0; web traffic always goes
+#   through the lists, whatever the port.)
 # Both lists are always kept, so switching mode never loses either one.
 # "Allow Discord" is a separate per-child switch (Discord's web addresses and,
 # for voice/video calls, UDP 50000-65535 in the PC's firewall).  It wins
@@ -102,6 +106,13 @@ class RulesTab(QWidget):
 
         self.rb_block = QRadioButton("Allow all, block some")
         self.rb_allow = QRadioButton("Block all, allow some")
+        self.rb_block.setToolTip("Only the Block list applies to websites (on any port).  Other traffic - game "
+                                 "servers, voice chat and so on - may go out, but a game that needs a blocked "
+                                 "site to start will still fail.")
+        self.rb_allow.setToolTip("Only the Allow list applies to websites (on any port).  Other traffic may only "
+                                 "use ports 1-1023 (plus Discord voice if Allow Discord is on), so the Store, "
+                                 "Steam and most games are blocked unless their sites are allowed and they use "
+                                 "the proxy.")
         self.mode_group = QButtonGroup(self)
         self.mode_group.addButton(self.rb_block)
         self.mode_group.addButton(self.rb_allow)

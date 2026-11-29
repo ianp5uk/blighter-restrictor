@@ -85,13 +85,24 @@ will be done if there is sufficient interest.
 ```
 
 * **Filtering is by domain name.** HTTPS isn't decrypted, so the log shows the
-  sites visited (e.g. `www.youtube.com`) but not individual pages.
+  sites visited (e.g. `www.youtube.com`) but not individual pages. The port
+  doesn't matter (since 1.4.0): blocking `.example.com` blocks it on 80,
+  443, 8080 or any other port, and allowing it allows it on any port.
 * **Modes:** *Allow all, block some* uses the Block list. *Block all, allow
   some* uses the Allow list. Both lists are always kept.
 * **No bypass by changing proxy settings.** A firewall applied only to the
-  child's account rejects all direct internet traffic. The only exceptions are
-  DNS and UDP 50000-65535 (Discord voice/video). Steam, other game clients,
-  VPNs and so on don't work for that account.
+  child's account rejects direct web traffic (ports 80 and 443), so every
+  program's web traffic has to go through Squid and the lists. Other
+  (non-web) traffic follows the mode (since 1.4.0):
+  * *Allow all, block some*: every other port may go out directly - game
+    servers, voice chat and so on. Games that need a blocked site to start
+    still fail.
+  * *Block all, allow some*: only ports 1-1023 (except 80 and 443) may go out
+    directly, plus UDP 50000-65535 while *Allow Discord* is on. The Store,
+    Steam and most games are blocked unless they use the proxy and their
+    domains are on the Allow list.
+  * *Block all* (Controls tab): only DNS, and the home network as its switch
+    says. *Open all*: everything.
 * **>>> Filtering still works when the PC is away from home. Changes and log
   viewing only work on the home network. <<<**
 * On **Windows** PCs the firewall covers the **whole PC** (every
@@ -112,10 +123,9 @@ will be done if there is sufficient interest.
   (with a warning, because websites in a non-private range would bypass the
   filter).
 * **Discord** has its own per-child switch, *Allow Discord* (Filters tab). It
-  covers Discord's web addresses and, for voice and video calls, outgoing
-  UDP 50000-65535 plus secure connections to Discord's voice servers
-  (`*.discord.media`) on Cloudflare's ports 2053, 2083, 2087, 2096 and 8443,
-  through Squid. It wins over both lists. Note: while Discord is allowed,
+  covers Discord's web addresses (including its voice servers,
+  `*.discord.media`, on any port) and, for voice and video calls, outgoing
+  UDP 50000-65535. It wins over both lists. Note: while Discord is allowed,
   that UDP range is open to **any** program, so a child who is an
   administrator could run a VPN on a port in that range. For tight control,
   make the child a standard user, or switch Discord off.
@@ -228,8 +238,9 @@ Setup then:
 * sets up the **whole-PC firewall**. Outgoing traffic is blocked by
   default. Only Squid, Windows' own services (DNS, DHCP, time, Windows
   Update, Defender, network check, Microsoft account sign-in, Edge updates),
-  ping, UDP 50000-65535 (Discord voice) and the home network (printers,
-  NAS...) can go out. All other "allow
+  ping, UDP 50000-65535 (Discord voice), the home network (printers,
+  NAS...) and, under Filtered, the mode's direct ports (see *No bypass by
+  changing proxy settings* above) can go out. All other "allow
   outgoing" rules (Store apps, Xbox, games) are switched off, and their names
   are recorded so removal can switch them back on. Under the Controls tab's
   *Open all* (since 1.4.0) outgoing traffic is allowed by default instead,
