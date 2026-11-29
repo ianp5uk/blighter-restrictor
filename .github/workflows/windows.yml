@@ -458,7 +458,7 @@ jobs:
         run: |
           # As the parent app's Controls tab does it (1.3.0): the helper's
           # filtered / block / open commands.  All three keep the proxy
-          # settings, so browsing is always recorded.  Since 1.4.0 Open all
+          # settings, so browsing is always recorded.  Since 1.4.1 Open all
           # also lets everything out (outgoing allowed by default, no Squid
           # port limit); Filtered and Block all block direct access again.
           # Discord voice follows (always under Open all, never under Block all).
@@ -522,7 +522,7 @@ jobs:
           $g = & $h get | ConvertFrom-Json
           if ($g.rules_conf -match "Safe_ports") { throw "Squid port limit still in rules.conf" }
           Write-Host "OK: Filtered - the block list and the firewall's web block apply again"
-          # Since 1.4.0 direct non-web traffic follows the filter mode.
+          # Since 1.4.1 direct non-web traffic follows the filter mode.
           function DirectPorts { (Get-NetFirewallRule -Name BR-Direct-TCP -ErrorAction SilentlyContinue | Get-NetFirewallPortFilter).RemotePort -join "," }
           function Tcp([string]$hostName, [int]$port) { $c = New-Object Net.Sockets.TcpClient; try { $c.ConnectAsync($hostName, $port).Wait(8000) -and $c.Connected } catch { $false } finally { $c.Close() } }
           if ((DirectPorts) -ne "1-79,81-442,444-65535") { throw "block list: direct ports $(DirectPorts)" }

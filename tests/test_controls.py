@@ -2,7 +2,7 @@
 # Blighter Restrictor - tests for the Controls tab's Squid rules in
 # common/domains.py (Filtered / Block all / Open all).
 #
-# Purpose: check that Squid has no port limit in any state (since 1.4.0 the
+# Purpose: check that Squid has no port limit in any state (since 1.4.1 the
 # filters work on the domain whatever the port) and the Controls rules.
 # The firewall side (Open all, and the filter mode's direct ports under
 # Filtered) is checked on a real Windows PC by the GitHub workflow.
@@ -31,7 +31,7 @@ SQUID_CONFS = (os.path.join(HERE, "..", "child", "files", "usr", "share", "bligh
 
 class NoPortLimit(unittest.TestCase):
     def test_squid_conf_has_no_port_limit(self):
-        # Since 1.4.0 the filters work on the domain whatever the port.
+        # Since 1.4.1 the filters work on the domain whatever the port.
         for path in SQUID_CONFS:
             with open(path) as f:
                 active = [ln for ln in f.read().splitlines() if ln.strip() and not ln.lstrip().startswith("#")]

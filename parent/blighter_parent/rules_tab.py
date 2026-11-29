@@ -9,7 +9,7 @@
 #                                    traffic (games, voice...) may go out
 #   Mode "Block all, allow some"  -> only the Allow list is used; non-web
 #                                    traffic only on ports 1-1023
-#   (The PC's firewall follows the mode since 1.4.0; web traffic always goes
+#   (The PC's firewall follows the mode since 1.4.1; web traffic always goes
 #   through the lists, whatever the port.)
 # Both lists are always kept, so switching mode never loses either one.
 # "Allow Discord" is a separate per-child switch (Discord's web addresses and,

@@ -5,7 +5,7 @@ component (Ubuntu or Windows PCs), day-to-day use, limits, and how to
 build the packages (Linux and Windows).
 -->
 
-# Blighter Restrictor 1.4.0
+# Blighter Restrictor 1.4.1
 
 Monitor and restrict your children's web access on their Linux or
 Windows 10/11 PCs.
@@ -86,14 +86,14 @@ will be done if there is sufficient interest.
 
 * **Filtering is by domain name.** HTTPS isn't decrypted, so the log shows the
   sites visited (e.g. `www.youtube.com`) but not individual pages. The port
-  doesn't matter (since 1.4.0): blocking `.example.com` blocks it on 80,
+  doesn't matter (since 1.4.1): blocking `.example.com` blocks it on 80,
   443, 8080 or any other port, and allowing it allows it on any port.
 * **Modes:** *Allow all, block some* uses the Block list. *Block all, allow
   some* uses the Allow list. Both lists are always kept.
 * **No bypass by changing proxy settings.** A firewall applied only to the
   child's account rejects direct web traffic (ports 80 and 443), so every
   program's web traffic has to go through Squid and the lists. Other
-  (non-web) traffic follows the mode (since 1.4.0):
+  (non-web) traffic follows the mode (since 1.4.1):
   * *Allow all, block some*: every other port may go out directly - game
     servers, voice chat and so on. Games that need a blocked site to start
     still fail.
@@ -140,10 +140,10 @@ will be done if there is sufficient interest.
 
 ## 1. Install the parent app (first)
 
-**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.0_all.deb`, then start
+**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.1_all.deb`, then start
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor`).
 
-**Windows:** run `BlighterRestrictor-Setup-1.4.0.exe` (see "Building for
+**Windows:** run `BlighterRestrictor-Setup-1.4.1.exe` (see "Building for
 Windows" below). It isn't signed, so Windows SmartScreen shows a warning:
 click *More info → Run anyway*.
 
@@ -156,7 +156,7 @@ should ideally **not** be an administrator. The builds targeted Debian
 style Linux and have been tested on Ubuntu 26.04
 
 ```bash
-sudo apt install ./blighter-child_1.4.0_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.1_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 
@@ -201,7 +201,7 @@ administrator account** on the child's PC, not the child's account.
 
 1. Install the parent app on your own PC first (section 1). The installer's
    first page asks you to confirm this.
-2. Copy `BlighterChild-Setup-1.4.0.exe` to the child's PC.
+2. Copy `BlighterChild-Setup-1.4.1.exe` to the child's PC.
 3. Double-click the setup exe and follow the directions.
 4. It may take a while on some steps, do not give up unless sure it's failed.
 5. Pick the child's account from the list, then
@@ -243,7 +243,7 @@ Setup then:
   changing proxy settings* above) can go out. All other "allow
   outgoing" rules (Store apps, Xbox, games) are switched off, and their names
   are recorded so removal can switch them back on. Under the Controls tab's
-  *Open all* (since 1.4.0) outgoing traffic is allowed by default instead,
+  *Open all* (since 1.4.1) outgoing traffic is allowed by default instead,
   so everything can go out; Filtered and Block all block it again.
 * allows incoming SSH only from the local network or the recorded home
   network (even with home network access off), and only while Windows
@@ -311,7 +311,7 @@ Notes for Windows:
   back on. There is deliberately no double-click file for this.
 * **Remove Blighter Child.cmd** (from the zip or from
   `C:\ProgramData\BlighterChild`) puts the PC back as it was before setup.
-  Run over SSH (since 1.4.0) it warns that the connection will close
+  Run over SSH (since 1.4.1) it warns that the connection will close
   part-way - it removes the SSH server - and then runs the removal on the PC
   by itself, answering every question with its default (yes), so it finishes
   anyway; the full output is in `C:\Windows\Temp\Blighter-Remove.log`.
@@ -408,10 +408,10 @@ Notes for Windows:
     *Filtered* uses the Filters tab. *Block all* blocks every website and
     Discord (including Discord voice); the home network stays as its own
     switch says, and the parent app can always reach the PC. *Open all*
-    allows **everything** out of the PC (since 1.4.0): websites on any port,
+    allows **everything** out of the PC (since 1.4.1): websites on any port,
     games, the Microsoft Store, Discord and any other program - the only
     difference from no Blighter at all is that **browsing is still
-    recorded**, because the browsers keep using Squid. (Before 1.4.0 it only
+    recorded**, because the browsers keep using Squid. (Before 1.4.1 it only
     opened websites; games and the Store stayed blocked by the firewall.)
     The filters are kept whatever you choose. Under Filtered and Block all
     the firewall makes Squid the only way out, so all web activity is

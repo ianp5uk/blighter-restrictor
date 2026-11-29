@@ -48,8 +48,8 @@
 # deletes the blighter account and stops and uninstalls OpenSSH Server and
 # Squid (it asks first; the defaults are "yes"), then deletes its own folder.
 # Blighter's banner lines are always taken out of sshd_config.  The SSH
-# server and its firewall rule come near the end (since 1.4.0), after
-# everything else.  Run over SSH (since 1.4.0), it warns that the connection
+# server and its firewall rule come near the end (since 1.4.1), after
+# everything else.  Run over SSH (since 1.4.1), it warns that the connection
 # will close part-way - the SSH server is removed, which would also stop the
 # removal itself - and instead runs the removal on the PC by itself (a
 # one-off SYSTEM scheduled task, every question answered with its default),
@@ -107,7 +107,7 @@ $ErrorActionPreference = "Stop"
 # Progress bars are hidden (they flash on and off and look like a fault);
 # slow steps print their own "still working" lines instead.
 $ProgressPreference    = "SilentlyContinue"
-$Version   = "1.4.0"
+$Version   = "1.4.1"
 $Admin     = "blighter"
 $Dest      = Join-Path $env:ProgramData "BlighterChild"
 $Src       = Split-Path -Parent $MyInvocation.MyCommand.Path

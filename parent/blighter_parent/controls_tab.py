@@ -7,7 +7,7 @@
 #     Block all  every website and Discord blocked; the home network stays
 #                as its own switch says
 #     Open all   everything allowed out of the PC - websites, games, the
-#                Store, Discord (since 1.4.0; before, websites only)
+#                Store, Discord (since 1.4.1; before, websites only)
 #   The filters are kept whatever is chosen, so Filtered puts them straight
 #   back.  The PC's firewall stays on in all three, so activity is ALWAYS
 #   recorded.  (Open all replaces 1.2.x's Pause / Resume on the PC tab.)

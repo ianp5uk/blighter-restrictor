@@ -12,12 +12,12 @@
 #     the parent app's Controls tab)
 #   - the home network (HOME_NETS) when HOME_NET_ALLOWED=yes - printers, NAS
 #     drives and so on; Blighter controls internet access only
-#   - under Filtered (since 1.4.0), direct non-web traffic by the Filters
+#   - under Filtered (since 1.4.1), direct non-web traffic by the Filters
 #     tab's mode (/etc/squid/blighter/mode): block list - every TCP/UDP
 #     port except 80 and 443; allow list - ports 1-1023 except 80 and 443.
 #     Web ports always have to go through Squid, so the lists apply to
 #     every program's web traffic.
-# Everything else is rejected - under Filtered and Block all.  Under Open all (since 1.4.0) the
+# Everything else is rejected - under Filtered and Block all.  Under Open all (since 1.4.1) the
 # last rule accepts instead, so EVERYTHING the child runs can get out (games,
 # app stores, any port); the browsers still use Squid, so browsing is still
 # recorded.  Squid itself runs as the "proxy" user, so it is unaffected.

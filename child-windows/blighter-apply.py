@@ -31,7 +31,7 @@
 #                       the Controls tab's three-way switch (since 1.3.0):
 #                       the filters apply / every site and Discord blocked
 #                       (home network as its switch says) / EVERYTHING
-#                       allowed out of the PC (since 1.4.0 the firewall lets
+#                       allowed out of the PC (since 1.4.1 the firewall lets
 #                       every program out under Open all and Squid has no
 #                       port limit).  The filters themselves are kept, and
 #                       the browsers' proxy settings stay on, so browsing is
@@ -100,7 +100,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Ubuntu he
 import logtail  # noqa: E402  (incremental log reading, same file as the Ubuntu helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Ubuntu helper)
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 PLATFORM = "windows"
 SERVICE = "squidsrv"            # service name used by Diladele's installer
 CHILD_CONF = os.path.join(HERE, "child.conf")
@@ -314,7 +314,7 @@ def system_ps1(action, timeout=120):
 
 def apply_firewall_options(timeout=120):
     """Make the firewall match child.conf and the Controls switch: the Discord
-    voice and home network rules, and (since 1.4.0) whether outgoing traffic
+    voice and home network rules, and (since 1.4.1) whether outgoing traffic
     is allowed by default (Open all) or blocked (Filtered / Block all)."""
     return system_ps1("options", timeout=timeout)
 
@@ -520,7 +520,7 @@ def cmd_set():
     discord_changed = discord != discord_allowed()
     home_changed = home != home_net()
     opera_changed = opera != opera_blocked()
-    # The firewall's direct ports follow the mode under Filtered (since 1.4.0).
+    # The firewall's direct ports follow the mode under Filtered (since 1.4.1).
     mode_changed = mode != read_mode()
 
     write(ALLOW_FILE, "\n".join(allow) + "\n")
@@ -614,7 +614,7 @@ def cmd_control(state, local):
     """The Controls tab's switch.  The browsers' proxy settings stay on in
     every state, so browsing is always recorded.  Squid's rules change, and
     the firewall follows ("options"): outgoing traffic allowed by default
-    under Open all (since 1.4.0), blocked by default otherwise, Discord voice
+    under Open all (since 1.4.1), blocked by default otherwise, Discord voice
     rule as the switch says.  Switches Blighter back on if it was switched
     off completely on the PC."""
     problems = []

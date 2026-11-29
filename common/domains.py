@@ -50,10 +50,10 @@ MODES = (MODE_BLOCKLIST, MODE_ALLOWLIST)
 #   filtered  the filters apply (normal)
 #   block     every website and Discord blocked; the home network stays as
 #             its own switch says (the parent app's SSH is never affected)
-#   open      EVERYTHING allowed out of the PC (since 1.4.0: the firewall
+#   open      EVERYTHING allowed out of the PC (since 1.4.1: the firewall
 #             lets every program out - before that it only allowed every
 #             website); browsing is still recorded
-# Since 1.4.0 Squid has no port limit in any state, and under Filtered the
+# Since 1.4.1 Squid has no port limit in any state, and under Filtered the
 # firewall follows the filter mode (see blighter-system.ps1 /
 # blighter-firewall): block list - everything but direct web (80/443) may
 # go out; allow list - ports 1-1023 except 80/443, plus Discord voice if

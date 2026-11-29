@@ -7,11 +7,11 @@
 # rules apply to the WHOLE PC - every account on it is filtered.
 #
 #   * Outgoing traffic is blocked by default on all network profiles -
-#     except under the parent app's Open all (since 1.4.0), when it is
+#     except under the parent app's Open all (since 1.4.1), when it is
 #     ALLOWED by default so every program (games, the Store, Xbox...) can get
 #     out; the browsers still use Squid, so browsing is still recorded.
 #     Filtered and Block all block it again.
-#   * Under Filtered (since 1.4.0) direct non-web traffic follows the Filters
+#   * Under Filtered (since 1.4.1) direct non-web traffic follows the Filters
 #     tab's mode: block list - every port except 80/443 may go out; allow
 #     list - ports 1-1023 except 80/443 (BR-Direct-TCP / -UDP).  Web traffic
 #     (80/443) always has to go through Squid, whichever program sends it.
@@ -166,7 +166,7 @@ function Get-WantedRules([bool]$voice) {
         $rules += @{ Name = "BR-Voice"; Display = "Blighter: Discord voice/video (UDP 50000-65535)"; Protocol = "UDP"; RemotePort = "50000-65535" }
     }
     # Direct (non-web) traffic under Filtered, by the Filters tab's mode
-    # (since 1.4.0).  Web ports 80 and 443 are never included: web traffic
+    # (since 1.4.1).  Web ports 80 and 443 are never included: web traffic
     # from every program has to go through Squid, so the lists apply to it.
     #   block list ("allow all, block some"): every other port
     #   allow list ("block all, allow some"): ports 1-1023 only (Discord
@@ -275,7 +275,7 @@ function Enable-Firewall([bool]$voice, [bool]$force = $true) {
 }
 
 function Set-OutboundDefault {
-    # Open all (since 1.4.0): everything may leave the PC.  Filtered / Block
+    # Open all (since 1.4.1): everything may leave the PC.  Filtered / Block
     # all: blocked by default, other programs' allow rules switched off.
     if ($open) {
         Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True -DefaultOutboundAction Allow
@@ -624,7 +624,7 @@ $control = "filtered"
 if (Test-Path $ControlFile) { $control = ("$(Get-Content $ControlFile -TotalCount 1)" -split '\s+')[0] }
 elseif (Test-Path (Join-Path $StateDir "open")) { $control = "open" }   # 1.2.x Pause, not migrated yet
 $voice = switch ($control) { "open" { $true } "block" { $false } default { $conf.ALLOW_VOICE_UDP -ne "no" } }
-# Open all (since 1.4.0): outgoing traffic allowed by default - see Set-OutboundDefault.
+# Open all (since 1.4.1): outgoing traffic allowed by default - see Set-OutboundDefault.
 $open = ($control -eq "open")
 $allowList = ("$(Get-Content $ModeFile -TotalCount 1 -ErrorAction SilentlyContinue)".Trim() -eq "block-all-allow-some")
 function Test-Off { return (Test-Path $OffFlag) -or (Test-Path $LegacyOff) }
