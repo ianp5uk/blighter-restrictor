@@ -30,10 +30,12 @@
 #   filtered|block|open [local]
 #                       the Controls tab's three-way switch (since 1.3.0):
 #                       the filters apply / every site and Discord blocked
-#                       (home network as its switch says) / every site and
-#                       Discord allowed.  The filters themselves are kept,
-#                       and the firewall and proxy settings stay on, so
-#                       activity is always recorded.  "local" records that
+#                       (home network as its switch says) / EVERYTHING
+#                       allowed out of the PC (since 1.4.0 the firewall lets
+#                       every program out under Open all and Squid has no
+#                       port limit).  The filters themselves are kept, and
+#                       the browsers' proxy settings stay on, so browsing is
+#                       always recorded.  "local" records that
 #                       it was set on the PC itself ("Blighter Open All.cmd"
 #                       / "Blighter Filtered.cmd") rather than by the parent
 #                       app.  Any of the three also switches Blighter back on
@@ -310,9 +312,11 @@ def system_ps1(action, timeout=120):
                 "-File", SYSTEM_PS1, action], timeout=timeout)
 
 
-def apply_firewall_options():
-    """Make the Discord voice and home network firewall rules match child.conf."""
-    return system_ps1("options")
+def apply_firewall_options(timeout=120):
+    """Make the firewall match child.conf and the Controls switch: the Discord
+    voice and home network rules, and (since 1.4.0) whether outgoing traffic
+    is allowed by default (Open all) or blocked (Filtered / Block all)."""
+    return system_ps1("options", timeout=timeout)
 
 
 def is_elevated():
@@ -339,6 +343,8 @@ def render_rules(mode, allow_lines, block_lines, discord=None, home=None, opera=
     if opera is None:
         opera = opera_blocked()
     control = control_state()
+    # The port limit first (none under Open all), as squid.conf had it before 1.4.0.
+    head += domains.port_rules(control)
     if control != domains.CONTROL_FILTERED:
         # Block all / Open all: the filters are kept on disk but not used.
         return head + domains.control_rules(control, home["allowed"], home["subnets"])
@@ -600,14 +606,16 @@ def cmd_netinfo():
 CONTROL_MESSAGES = {
     domains.CONTROL_FILTERED: "Filtered - the filters apply.",
     domains.CONTROL_BLOCK: "Block all - every website and Discord are blocked.",
-    domains.CONTROL_OPEN: "Open all - every website and Discord are allowed; activity is still recorded.",
+    domains.CONTROL_OPEN: "Open all - everything is allowed (websites, games, apps, Discord); browsing is still recorded.",
 }
 
 
 def cmd_control(state, local):
-    """The Controls tab's switch.  The firewall and proxy settings stay on in
-    every state, so activity is always recorded; only Squid's rules and the
-    Discord voice rule change.  Switches Blighter back on if it was switched
+    """The Controls tab's switch.  The browsers' proxy settings stay on in
+    every state, so browsing is always recorded.  Squid's rules change, and
+    the firewall follows ("options"): outgoing traffic allowed by default
+    under Open all (since 1.4.0), blocked by default otherwise, Discord voice
+    rule as the switch says.  Switches Blighter back on if it was switched
     off completely on the PC."""
     problems = []
     migrate_legacy()
@@ -625,7 +633,9 @@ def cmd_control(state, local):
         else:
             message += "  Blighter had been switched off on the PC itself; it is back on."
     else:
-        code, msg = apply_firewall_options()
+        # Leaving Open all switches the other programs' allow rules off again,
+        # which can take a minute or two on a PC with many Store apps.
+        code, msg = apply_firewall_options(timeout=280)
         if code != 0:
             problems.append("Firewall: " + msg[-300:])
     out({"ok": not problems, "control": read_control(), "bypassed": is_bypassed(),

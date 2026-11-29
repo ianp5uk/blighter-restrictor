@@ -12,11 +12,11 @@
 #     the parent app's Controls tab)
 #   - the home network (HOME_NETS) when HOME_NET_ALLOWED=yes - printers, NAS
 #     drives and so on; Blighter controls internet access only
-# The rules stay on under Block all and Open all too: Squid then blocks or
-# allows every site, but web traffic still has to go through it, so
-# activity is always recorded.
 # Everything else (direct web access, QUIC, game servers, VPNs...) is
-# rejected.  Squid itself runs as the "proxy" user, so it is unaffected.
+# rejected - under Filtered and Block all.  Under Open all (since 1.4.0) the
+# last rule accepts instead, so EVERYTHING the child runs can get out (games,
+# app stores, any port); the browsers still use Squid, so browsing is still
+# recorded.  Squid itself runs as the "proxy" user, so it is unaffected.
 # Uses its own table "inet blighter" so it never touches other firewall rules.
 #
 # Usage: blighter-firewall start|stop|status
@@ -49,6 +49,11 @@ start() {
         open)  VOICE_ON=yes ;;
         block) VOICE_ON=no ;;
     esac
+    # The last rule: reject (Filtered, Block all) or accept (Open all).
+    LAST='counter reject with icmpx admin-prohibited comment "Child direct access blocked"'
+    if [ "$CONTROL" = "open" ]; then
+        LAST='counter accept comment "Open all - everything allowed"'
+    fi
     VOICE=""
     if [ "$VOICE_ON" = "yes" ]; then
         VOICE="udp dport 50000-65535 accept comment \"Discord voice/video\""
@@ -79,7 +84,7 @@ table inet blighter {
         $VOICE
         $HOME4
         $HOME6
-        counter reject with icmpx admin-prohibited comment "Child direct access blocked"
+        $LAST
     }
 }
 NFT

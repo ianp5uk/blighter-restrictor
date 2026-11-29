@@ -6,7 +6,11 @@
 # traffic per user account (as nftables does on Ubuntu), so on Windows the
 # rules apply to the WHOLE PC - every account on it is filtered.
 #
-#   * Outgoing traffic is blocked by default on all network profiles.
+#   * Outgoing traffic is blocked by default on all network profiles -
+#     except under the parent app's Open all (since 1.4.0), when it is
+#     ALLOWED by default so every program (games, the Store, Xbox...) can get
+#     out; the browsers still use Squid, so browsing is still recorded.
+#     Filtered and Block all block it again.
 #   * Allowed out: squid.exe (the filter itself), Windows' own services
 #     (DNS, DHCP, time, Windows Update, Defender, network status check),
 #     ping, and - unless switched off - UDP 50000-65535 (Discord voice/video;
@@ -15,6 +19,9 @@
 #     Blighter controls internet access only).
 #   * Every other "allow outgoing" firewall rule (Store apps, games, Xbox...)
 #     is switched off; their names are recorded so they can be switched on again.
+#     (Under Open all they are left off: with outgoing traffic allowed by
+#     default they make no difference, and switching hundreds of rules on
+#     and off again at every change would take minutes.)
 #   * Incoming SSH (port 22) is allowed only from the local subnet or the
 #     recorded home network (HOME_NETS, even with home network access off -
 #     Windows sometimes works out "local subnet" wrongly after a cold start),
@@ -43,16 +50,17 @@
 #             For an administrator troubleshooting on the PC itself (there is
 #             deliberately no .cmd file for it since 1.3.0): activity is NOT
 #             recorded while it is off.  (The parent app's Open all, and
-#             "Blighter Open All.cmd", are different - they only make Squid
-#             allow every site, see blighter-apply.py - so monitoring
-#             continues.)
+#             "Blighter Open All.cmd", are different - they also let
+#             everything out, but the browsers keep using Squid, so browsing
+#             is still recorded.)
 #   on        switch Blighter back on after "off" (the parent app's Controls
 #             tab, or either local .cmd, does this too)
 #   disable   undo everything this script did (used by blighter-setup.ps1 -Remove)
 #   options   add, change or remove the Discord voice rule (UDP 50000-65535)
-#             and the home network rule to match child.conf (run by
-#             blighter-apply.py when the parent app's switches or the Controls
-#             tab change; nothing while off).  "voice" is the 1.2.2 name for the same thing.
+#             and the home network rule to match child.conf, and set the
+#             outgoing default for the Controls tab (Allow under Open all,
+#             Block otherwise) (run by blighter-apply.py when the parent app's
+#             switches or the Controls tab change; nothing while off).  "voice" is the 1.2.2 name for the same thing.
 #   netinfo   JSON list of this PC's current networks (adapters with a
 #             default route): address, prefix length and network name
 #   repair    check and repair what the parent app needs to connect: the
@@ -242,8 +250,18 @@ function Enable-Firewall([bool]$voice, [bool]$force = $true) {
     # (Not recorded with the others: removal restores it from the "before" state.)
     Get-NetFirewallRule -Name $SshRuleWin -ErrorAction SilentlyContinue |
         Where-Object { $_.Enabled -eq "True" } | Disable-NetFirewallRule
-    Disable-OtherOutboundRules (Get-AllRules)
-    Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True -DefaultOutboundAction Block
+    Set-OutboundDefault
+}
+
+function Set-OutboundDefault {
+    # Open all (since 1.4.0): everything may leave the PC.  Filtered / Block
+    # all: blocked by default, other programs' allow rules switched off.
+    if ($open) {
+        Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True -DefaultOutboundAction Allow
+    } else {
+        Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True -DefaultOutboundAction Block
+        Disable-OtherOutboundRules (Get-AllRules)
+    }
 }
 
 function Test-FirewallOk([bool]$voice, $all = $null) {
@@ -253,7 +271,9 @@ function Test-FirewallOk([bool]$voice, $all = $null) {
     $problems = @()
     foreach ($p in Get-NetFirewallProfile -PolicyStore ActiveStore) {
         if ($p.Enabled -ne "True") { $problems += "Firewall is OFF for the $($p.Name) profile" }
-        if ($p.DefaultOutboundAction -ne "Block") { $problems += "Outgoing traffic is not blocked by default ($($p.Name) profile)" }
+        if ($open) {
+            if ($p.DefaultOutboundAction -ne "Allow") { $problems += "Outgoing traffic is not allowed by default under Open all ($($p.Name) profile)" }
+        } elseif ($p.DefaultOutboundAction -ne "Block") { $problems += "Outgoing traffic is not blocked by default ($($p.Name) profile)" }
     }
     $names = @((Get-WantedRules $voice).Name) + "BR-SSH-In"
     foreach ($n in $names) {
@@ -261,7 +281,9 @@ function Test-FirewallOk([bool]$voice, $all = $null) {
         if (-not $r) { $problems += "Rule $n is missing" }
         elseif ("$($r.Enabled)" -ne "True") { $problems += "Rule $n is switched off" }
     }
-    $others = Get-OtherOutboundAllowRules $all
+    # Under Open all other programs' allow rules make no difference.
+    $others = @()
+    if (-not $open) { $others = Get-OtherOutboundAllowRules $all }
     if ($others.Count) { $problems += "$($others.Count) other outgoing allow rule(s) are on: " + (($others | Select-Object -First 5 | ForEach-Object { $_.DisplayName }) -join "; ") }
     return ,$problems
 }
@@ -290,7 +312,11 @@ function Enable-RecordedRules {
 }
 
 function Disable-Firewall($pre) {
-    Get-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    # Our SSH rule stays: blighter-setup.ps1 -Remove deletes it in its SSH
+    # step, near the end, so a removal run over SSH keeps its connection
+    # (and its output) for as long as possible.
+    Get-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne "BR-SSH-In" } | Remove-NetFirewallRule
     Enable-RecordedRules
     # Windows' own SSH rule: back on only if it was on before setup.
     if ($pre -and $pre.openssh_rule_enabled) {
@@ -577,6 +603,8 @@ $control = "filtered"
 if (Test-Path $ControlFile) { $control = ("$(Get-Content $ControlFile -TotalCount 1)" -split '\s+')[0] }
 elseif (Test-Path (Join-Path $StateDir "open")) { $control = "open" }   # 1.2.x Pause, not migrated yet
 $voice = switch ($control) { "open" { $true } "block" { $false } default { $conf.ALLOW_VOICE_UDP -ne "no" } }
+# Open all (since 1.4.0): outgoing traffic allowed by default - see Set-OutboundDefault.
+$open = ($control -eq "open")
 function Test-Off { return (Test-Path $OffFlag) -or (Test-Path $LegacyOff) }
 function Clear-Off { Remove-Item $OffFlag, $LegacyOff -Force -ErrorAction SilentlyContinue }
 # Home network subnets, only while the switch is on (checked again by the helper).
@@ -655,8 +683,15 @@ switch ($Action) {
             if ($r) { Set-BlighterRule $r "Outbound" $true }
             else { Remove-NetFirewallRule -Name $n -ErrorAction SilentlyContinue }
         }
+        # The Controls tab's outgoing default; only changed when it is wrong, as
+        # going back to Block switches the other allow rules off (slow).
+        $want = if ($open) { "Allow" } else { "Block" }
+        if (@(Get-NetFirewallProfile -Profile Domain, Private, Public | Where-Object { "$($_.DefaultOutboundAction)" -ne $want }).Count) {
+            Set-OutboundDefault
+        }
         Write-BLog ("Firewall options: Discord voice " + $(if ($voice) { "on" } else { "off" }) +
-                    "; home network " + $(if ($HomeNets.Count) { $HomeNets -join " " } else { "off" }) + ".")
+                    "; home network " + $(if ($HomeNets.Count) { $HomeNets -join " " } else { "off" }) +
+                    "; outgoing " + $(if ($open) { "allowed (Open all)" } else { "blocked except Squid" }) + ".")
     }
     "netinfo" {
         $out = @()

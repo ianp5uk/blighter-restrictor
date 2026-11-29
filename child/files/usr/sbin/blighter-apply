@@ -26,10 +26,12 @@
 #   filtered|block|open [local]
 #                       the Controls tab's three-way switch (since 1.3.0):
 #                       the filters apply / every site and Discord blocked
-#                       (home network as its switch says) / every site and
-#                       Discord allowed.  The filters themselves are kept.
-#                       The firewall stays on in all three, so web traffic
-#                       always goes through Squid and is always recorded.
+#                       (home network as its switch says) / EVERYTHING
+#                       allowed out of the PC (since 1.4.0 the child's
+#                       firewall rules let everything out under Open all and
+#                       Squid has no port limit).  The filters themselves are
+#                       kept.  The browsers still use Squid in all three, so
+#                       browsing is always recorded.
 #                       "local" records that it was set on the PC itself
 #                       (sudo blighter-apply open local) rather than by the
 #                       parent app.  Replaces 1.2.x's pause / resume.
@@ -283,6 +285,8 @@ def render_rules(mode, allow_lines, block_lines, discord=None, home=None, opera=
     if opera is None:
         opera = opera_blocked()
     control = control_state()
+    # The port limit first (none under Open all), as squid.conf had it before 1.4.0.
+    head += domains.port_rules(control)
     if control != domains.CONTROL_FILTERED:
         # Block all / Open all: the filters are kept on disk but not used.
         return head + domains.control_rules(control, home["allowed"], home["subnets"])
@@ -522,7 +526,7 @@ def cmd_netinfo():
 def control_banner():
     c = control_state()
     if c == domains.CONTROL_OPEN:
-        return "OPEN ALL - every website and Discord are allowed; activity is still recorded.\n\n"
+        return "OPEN ALL - everything is allowed out of this PC; browsing is still recorded.\n\n"
     if c == domains.CONTROL_BLOCK:
         return "BLOCK ALL - every website and Discord are blocked (home network as its switch says).\n\n"
     return ""
@@ -531,14 +535,15 @@ def control_banner():
 CONTROL_MESSAGES = {
     domains.CONTROL_FILTERED: "Filtered - the filters apply.",
     domains.CONTROL_BLOCK: "Block all - every website and Discord are blocked.",
-    domains.CONTROL_OPEN: "Open all - every website and Discord are allowed; activity is still recorded.",
+    domains.CONTROL_OPEN: "Open all - everything is allowed (websites, games, apps, Discord); browsing is still recorded.",
 }
 
 
 def cmd_control(state, local):
-    """The Controls tab's switch.  The firewall stays on in every state, so
-    activity is always recorded; only Squid's rules and the Discord voice
-    opening change."""
+    """The Controls tab's switch.  Squid's rules change and the firewall is
+    re-created to match: under Open all (since 1.4.0) it lets everything out,
+    otherwise only Squid's route (plus Discord voice as the switch says).
+    Browsers use Squid in every state, so browsing is always recorded."""
     migrate_legacy()
     write_control(state, "pc" if local else "parent")
     write(RULES_FILE, render_rules(read_mode(), read(ALLOW_FILE).splitlines(), read(BLOCK_FILE).splitlines()))

@@ -24,8 +24,8 @@
 # Opera downloads are blocked by a per-child switch too ("Block Opera
 # downloads", on by default): OPERA_DOMAINS and opera_rules() below.
 # The Controls tab's three-way switch (Filtered / Block all / Open all, since
-# 1.3.0) sits on top of all of these: CONTROLS, control_rules() and
-# voice_open() below, used by both child helpers.
+# 1.3.0) sits on top of all of these: CONTROLS, control_rules(),
+# port_rules() and voice_open() below, used by both child helpers.
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -50,7 +50,9 @@ MODES = (MODE_BLOCKLIST, MODE_ALLOWLIST)
 #   filtered  the filters apply (normal)
 #   block     every website and Discord blocked; the home network stays as
 #             its own switch says (the parent app's SSH is never affected)
-#   open      every website and Discord allowed; still recorded
+#   open      EVERYTHING allowed out of the PC (since 1.4.0: the firewall
+#             lets every program out and Squid has no port limit - before
+#             that it only allowed every website); browsing is still recorded
 CONTROL_FILTERED = "filtered"
 CONTROL_BLOCK = "block"
 CONTROL_OPEN = "open"
@@ -58,11 +60,26 @@ CONTROLS = (CONTROL_FILTERED, CONTROL_BLOCK, CONTROL_OPEN)
 CONTROL_NAMES = {CONTROL_FILTERED: "Filtered", CONTROL_BLOCK: "Block all", CONTROL_OPEN: "Open all"}
 
 
+def port_rules(control):
+    """Squid's port limit, the first lines of rules.conf (since 1.4.0; before
+    that they were in squid.conf, so Open all could not lift them).  Filtered
+    and Block all: web ports 80 and 443 only, plus Discord's voice ports for
+    .discord.media via CONNECT.  Open all: no limit.  The ACLs used here are
+    defined in squid.conf."""
+    if control == CONTROL_OPEN:
+        return "# OPEN ALL: no port limit\n"
+    return ("# Only web ports (and Discord voice's, for .discord.media only).\n"
+            "http_access deny !Safe_ports !blighter_voice_port\n"
+            "http_access deny CONNECT !SSL_ports !blighter_voice_port\n"
+            "http_access deny blighter_voice_port !CONNECT\n"
+            "http_access deny blighter_voice_port !blighter_voice_host\n")
+
+
 def control_rules(control, home_allowed, home_subnets):
     """Squid lines for Block all / Open all, placed before everything else.
     Returns "" for Filtered (the filters' own rules then follow)."""
     if control == CONTROL_OPEN:
-        return "# OPEN ALL (Controls tab): every site allowed, still logged\nhttp_access allow localhost\n"
+        return "# OPEN ALL (Controls tab): every site on any port allowed, still logged\nhttp_access allow localhost\n"
     if control == CONTROL_BLOCK:
         return ("# BLOCK ALL (Controls tab): every site blocked except the home network\n"
                 + home_net_rules(home_allowed, home_subnets) + "http_access deny all\n")

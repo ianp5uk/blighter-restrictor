@@ -47,7 +47,14 @@
 # proxy and browser settings, network types, and - if setup added them -
 # deletes the blighter account and stops and uninstalls OpenSSH Server and
 # Squid (it asks first; the defaults are "yes"), then deletes its own folder.
-# Blighter's banner lines are always taken out of sshd_config.
+# Blighter's banner lines are always taken out of sshd_config.  The SSH
+# server and its firewall rule come near the end (since 1.4.0), after
+# everything else.  Run over SSH (since 1.4.0), it warns that the connection
+# will close part-way - the SSH server is removed, which would also stop the
+# removal itself - and instead runs the removal on the PC by itself (a
+# one-off SYSTEM scheduled task, every question answered with its default),
+# showing its progress until the connection closes.  The full output is in
+# C:\Windows\Temp\Blighter-Remove.log.
 #
 # Usage (PowerShell as administrator):
 #   blighter-setup.ps1 [-Child <username>] [-NoVoice] [-DnsServers "1.1.1.1 8.8.8.8"]
@@ -55,6 +62,7 @@
 #   (Discord is allowed on a new install, -NoVoice blocks it; a re-run keeps
 #   the earlier choice.  The parent app can change it.)
 #   blighter-setup.ps1 -Remove [-Yes]        undo everything
+#   (-Detached: used internally for the removal run over SSH)
 #   blighter-setup.ps1 -Query                facts for the installer's pages
 #                                            (accounts, Squid owner, networks)
 # -Gui (used by the installer) = -Yes, plus "##BLIGHTER ..." progress lines
@@ -83,6 +91,7 @@ param(
     [switch]$ReplaceSquid,
     [switch]$KeepPassword,
     [switch]$NoMarkPrivate,
+    [switch]$Detached,
     [int]$TestFailAt = 0
 )
 if ($Gui) { $Yes = [switch]$true }
@@ -322,6 +331,65 @@ function Get-SquidProductCodes {
     }
 }
 
+function Test-OverSsh {
+    # Is this running in an SSH session?  Windows' OpenSSH sets SSH_CLIENT /
+    # SSH_CONNECTION; failing that, look for sshd.exe among the parent processes.
+    if ($env:SSH_CONNECTION -or $env:SSH_CLIENT) { return $true }
+    try {
+        $id = $PID
+        for ($i = 0; $i -lt 12 -and $id; $i++) {
+            $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction Stop
+            if (-not $p) { break }
+            if ($p.Name -eq "sshd.exe") { return $true }
+            $id = $p.ParentProcessId
+        }
+    } catch { }
+    return $false
+}
+
+$RemoveTask = "Blighter Remove"
+$RemoveLog  = Join-Path $env:SystemRoot "Temp\Blighter-Remove.log"
+
+function Start-DetachedRemoval {
+    # Run "-Remove -Yes -Detached" as a one-off SYSTEM scheduled task, so it
+    # finishes even when this SSH connection closes, and show its log here
+    # until it is done or the connection goes.
+    $copy = Join-Path $env:SystemRoot "Temp\blighter-remove.ps1"
+    Copy-Item $PSCommandPath $copy -Force
+    Remove-Item $RemoveLog -Force -ErrorAction SilentlyContinue
+    $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    $arg = "/c `"`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$copy`" -Remove -Yes -Detached > `"$RemoveLog`" 2>&1`""
+    $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $arg
+    $who = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+    Register-ScheduledTask -TaskName $RemoveTask -Action $action -Principal $who -Settings $set -Force | Out-Null
+    Start-ScheduledTask -TaskName $RemoveTask
+    Write-Host "Removal started on the PC.  Its progress follows; if this connection closes,"
+    Write-Host "the removal carries on by itself.  Full output: $RemoveLog"
+    $shown = 0
+    $start = Get-Date
+    while (((Get-Date) - $start).TotalMinutes -lt 60) {
+        Start-Sleep -Seconds 2
+        $lines = @(Get-Content $RemoveLog -ErrorAction SilentlyContinue)
+        if ($lines.Count -gt $shown) { $lines[$shown..($lines.Count - 1)] | ForEach-Object { Write-Host $_ }; $shown = $lines.Count }
+        $t = Get-ScheduledTask -TaskName $RemoveTask -ErrorAction SilentlyContinue
+        if (-not $t -or "$($t.State)" -ne "Running") { if (((Get-Date) - $start).TotalSeconds -gt 10) { break } }
+    }
+}
+
+if ($Remove -and -not $Gui -and -not $Detached -and (Test-OverSsh)) {
+    Write-Host ""
+    Write-Host "  This is running over SSH." -ForegroundColor Yellow
+    Write-Host "  Removal deletes the SSH server and its firewall rule, so this connection"
+    Write-Host "  will close part-way - and that would stop the removal with it.  It will"
+    Write-Host "  run on the PC by itself instead, answering every question with its"
+    Write-Host "  default (yes: uninstall Squid and OpenSSH Server, delete the blighter"
+    Write-Host "  account and $Dest)."
+    if (-not (Ask "  Carry on?" "y")) { Write-Host "Nothing has been changed."; exit 0 }
+    Start-DetachedRemoval
+    exit 0
+}
+
 if ($Remove) {
     Say "Removing Blighter Restrictor from this PC"
     $pre = $null
@@ -353,48 +421,6 @@ if ($Remove) {
         Set-NetFirewallProfile -Profile Domain, Private, Public -DefaultOutboundAction NotConfigured
     }
 
-    Say "Network types"
-    if (Test-Path $NetFile) {
-        foreach ($line in Get-Content $NetFile) {
-            $alias, $cat = $line -split "`t", 2
-            $np = Get-NetConnectionProfile -InterfaceAlias $alias -ErrorAction SilentlyContinue
-            if ($np -and $cat) {
-                Set-NetConnectionProfile -InterfaceAlias $alias -NetworkCategory $cat -ErrorAction SilentlyContinue
-                Write-Host "  $alias set back to $cat"
-            }
-        }
-    } else { Write-Host "  No network types were changed by setup." }
-
-    Say "SSH server"
-    # The "Find PCs" banner lines in sshd_config (since 1.4.0), whoever installed OpenSSH.
-    if (Set-SshBanner $false) {
-        Write-Host "Blighter's banner lines removed from sshd_config."
-        if ((Get-Service sshd -ErrorAction SilentlyContinue).Status -eq "Running") { Restart-Service sshd -ErrorAction SilentlyContinue }
-    }
-    Remove-Item $BannerFile -Force -ErrorAction SilentlyContinue
-    $sshd = Get-Service sshd -ErrorAction SilentlyContinue
-    if ($sshd) {
-        if ($pre -and $pre.sshd_exists) {
-            Set-Service sshd -StartupType $pre.sshd_start_type
-            if (-not $pre.sshd_running) { Stop-Service sshd -Force -ErrorAction SilentlyContinue }
-            Write-Host "OpenSSH Server was already installed before setup - left as it was ($($pre.sshd_start_type))."
-        } else {
-            Stop-Service sshd -Force -ErrorAction SilentlyContinue
-            Set-Service sshd -StartupType Disabled
-            Write-Host "OpenSSH Server stopped and disabled."
-            if (Ask "OpenSSH Server was installed by Blighter setup.  Uninstall it?" "y") {
-                $cap = Get-WindowsCapability -Online -Name "OpenSSH.Server*" -ErrorAction SilentlyContinue | Select-Object -First 1
-                if ($cap -and $cap.State -eq "Installed") {
-                    try { Remove-WindowsCapability -Online -Name $cap.Name | Out-Null; Write-Host "OpenSSH Server uninstalled." }
-                    catch { Warn "Could not uninstall OpenSSH Server ($($_.Exception.Message)); it stays stopped and disabled." }
-                }
-            }
-            if (-not ($pre -and $pre.openssh_rule_exists)) {
-                Remove-NetFirewallRule -Name "OpenSSH-Server-In-TCP" -ErrorAction SilentlyContinue
-            }
-        }
-    }
-
     Say "Squid"
     $root = Get-SquidRoot
     if ($root) {
@@ -422,6 +448,50 @@ if ($Remove) {
         $keep = Join-Path $env:ProgramData "Squid-settings-before-Blighter"
         Copy-Item $OtherSquidBackup $keep -Recurse -Force -ErrorAction SilentlyContinue
         Write-Host "The Squid settings saved before Blighter replaced Squid are kept in $keep"
+    }
+
+    Say "Network types"
+    if (Test-Path $NetFile) {
+        foreach ($line in Get-Content $NetFile) {
+            $alias, $cat = $line -split "`t", 2
+            $np = Get-NetConnectionProfile -InterfaceAlias $alias -ErrorAction SilentlyContinue
+            if ($np -and $cat) {
+                Set-NetConnectionProfile -InterfaceAlias $alias -NetworkCategory $cat -ErrorAction SilentlyContinue
+                Write-Host "  $alias set back to $cat"
+            }
+        }
+    } else { Write-Host "  No network types were changed by setup." }
+
+    Say "SSH server"
+    # Blighter's SSH firewall rule (kept until now by blighter-system.ps1 disable).
+    Remove-NetFirewallRule -Name "BR-SSH-In" -ErrorAction SilentlyContinue
+    # The "Find PCs" banner lines in sshd_config (since 1.4.0), whoever installed OpenSSH.
+    if (Set-SshBanner $false) {
+        Write-Host "Blighter's banner lines removed from sshd_config."
+        if ((Get-Service sshd -ErrorAction SilentlyContinue).Status -eq "Running") { Restart-Service sshd -ErrorAction SilentlyContinue }
+    }
+    Remove-Item $BannerFile -Force -ErrorAction SilentlyContinue
+    $sshd = Get-Service sshd -ErrorAction SilentlyContinue
+    if ($sshd) {
+        if ($pre -and $pre.sshd_exists) {
+            Set-Service sshd -StartupType $pre.sshd_start_type
+            if (-not $pre.sshd_running) { Stop-Service sshd -Force -ErrorAction SilentlyContinue }
+            Write-Host "OpenSSH Server was already installed before setup - left as it was ($($pre.sshd_start_type))."
+        } else {
+            Stop-Service sshd -Force -ErrorAction SilentlyContinue
+            Set-Service sshd -StartupType Disabled
+            Write-Host "OpenSSH Server stopped and disabled."
+            if (Ask "OpenSSH Server was installed by Blighter setup.  Uninstall it?" "y") {
+                $cap = Get-WindowsCapability -Online -Name "OpenSSH.Server*" -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($cap -and $cap.State -eq "Installed") {
+                    try { Remove-WindowsCapability -Online -Name $cap.Name | Out-Null; Write-Host "OpenSSH Server uninstalled." }
+                    catch { Warn "Could not uninstall OpenSSH Server ($($_.Exception.Message)); it stays stopped and disabled." }
+                }
+            }
+            if (-not ($pre -and $pre.openssh_rule_exists)) {
+                Remove-NetFirewallRule -Name "OpenSSH-Server-In-TCP" -ErrorAction SilentlyContinue
+            }
+        }
     }
 
     Say "The '$Admin' account"
@@ -452,6 +522,11 @@ if ($Remove) {
             Start-Process cmd.exe -ArgumentList "/c ping -n 6 127.0.0.1 >nul & rmdir /s /q `"$Dest`"" -WindowStyle Hidden
             Write-Host "The folder will be deleted in a few seconds."
         }
+    }
+    if ($Detached) {
+        # The one-off task and the script copy that ran it (after this ends).
+        $copy = Join-Path $env:SystemRoot "Temp\blighter-remove.ps1"
+        Start-Process cmd.exe -ArgumentList "/c ping -n 6 127.0.0.1 >nul & schtasks /delete /tn `"$RemoveTask`" /f & del /f /q `"$copy`"" -WindowStyle Hidden
     }
     exit 0
 }
@@ -991,8 +1066,8 @@ Write-Host ""
 Write-Host "IMPORTANT: on Windows the filter applies to EVERY account on this PC,"
 Write-Host "including yours.  The child should sign out and back in once."
 Write-Host ""
-Write-Host "In $Dest, 'Blighter Open All.cmd' allows every site from this PC"
-Write-Host "(activity is still recorded) and 'Blighter Filtered.cmd' puts the filters back;"
+Write-Host "In $Dest, 'Blighter Open All.cmd' allows everything from this PC"
+Write-Host "(browsing is still recorded) and 'Blighter Filtered.cmd' puts the filters back;"
 Write-Host "the parent app's Controls tab does the same.  'Remove Blighter Child.cmd' there"
 Write-Host "undoes everything."
 if ($script:SquidChanged) {

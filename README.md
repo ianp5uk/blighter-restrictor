@@ -231,7 +231,9 @@ Setup then:
   ping, UDP 50000-65535 (Discord voice) and the home network (printers,
   NAS...) can go out. All other "allow
   outgoing" rules (Store apps, Xbox, games) are switched off, and their names
-  are recorded so removal can switch them back on.
+  are recorded so removal can switch them back on. Under the Controls tab's
+  *Open all* (since 1.4.0) outgoing traffic is allowed by default instead,
+  so everything can go out; Filtered and Block all block it again.
 * allows incoming SSH only from the local network or the recorded home
   network (even with home network access off), and only while Windows
   calls the network **Private**. If the home Wi-Fi is set to *Public*, setup
@@ -284,7 +286,7 @@ Notes for Windows:
   `blighter` password. The PC's SSH identity (host keys) is never replaced.
 * **Blighter Open All.cmd** (in `C:\ProgramData\BlighterChild`, asks for
   administrator rights) is the Controls tab's *Open all*, set at the PC:
-  every website and Discord are allowed, **activity is still recorded**, and
+  everything is allowed out of the PC, **browsing is still recorded**, and
   the parent app shows "set on the PC itself". **Blighter Filtered.cmd** puts
   the filters back. (They replace 1.2.x's *Pause* / *Resume Blighter
   Child.cmd*; Pause switched Blighter off and stopped recording.)
@@ -297,7 +299,12 @@ Notes for Windows:
   (or *Blighter Filtered.cmd*, or `... blighter-system.ps1 on`) switches it
   back on. There is deliberately no double-click file for this.
 * **Remove Blighter Child.cmd** (from the zip or from
-  `C:\ProgramData\BlighterChild`) puts the PC back as it was before setup:
+  `C:\ProgramData\BlighterChild`) puts the PC back as it was before setup.
+  Run over SSH (since 1.4.0) it warns that the connection will close
+  part-way - it removes the SSH server - and then runs the removal on the PC
+  by itself, answering every question with its default (yes), so it finishes
+  anyway; the full output is in `C:\Windows\Temp\Blighter-Remove.log`.
+  What it does:
   * firewall defaults, the switched-off rules, browser policies and the child's
     proxy setting are restored from the saved record
   * networks that setup marked Private go back to Public
@@ -390,9 +397,14 @@ Notes for Windows:
     *Filtered* uses the Filters tab. *Block all* blocks every website and
     Discord (including Discord voice); the home network stays as its own
     switch says, and the parent app can always reach the PC. *Open all*
-    allows every website and Discord. The filters are kept whatever you
-    choose, and **activity is recorded in all three**: web traffic always
-    goes through Squid (the firewall and proxy settings stay on). It lasts
+    allows **everything** out of the PC (since 1.4.0): websites on any port,
+    games, the Microsoft Store, Discord and any other program - the only
+    difference from no Blighter at all is that **browsing is still
+    recorded**, because the browsers keep using Squid. (Before 1.4.0 it only
+    opened websites; games and the Store stayed blocked by the firewall.)
+    The filters are kept whatever you choose. Under Filtered and Block all
+    the firewall makes Squid the only way out, so all web activity is
+    recorded. It lasts
     across restarts. The children list shows "- BLOCK ALL" or "- OPEN ALL"
     in red, and the Filters tab says its filters are not in force. If it was
     set at the PC (see *Blighter Open All.cmd* below, or

@@ -3,9 +3,10 @@ rem ---------------------------------------------------------------------------
 rem Blighter Restrictor - "Open all" on a child's Windows PC, set on the PC.
 rem
 rem Purpose: the same as Open all on the parent app's Controls tab, for a
-rem parent at the child's PC: every website and Discord are allowed, but the
-rem firewall and proxy settings stay on, so activity is STILL RECORDED and
-rem the parent app shows "Opened on the PC itself".  The filters are kept.
+rem parent at the child's PC: EVERYTHING is allowed out of the PC (websites,
+rem games, the Store, Discord - since 1.4.0), but the browsers' proxy settings
+rem stay on, so browsing is STILL RECORDED and the parent app shows "Opened on
+rem the PC itself".  The filters are kept.
 rem "Blighter Filtered.cmd", or the parent app's Controls tab, puts them back.
 rem Asks for administrator rights first.  (Replaces 1.2.x's "Pause Blighter
 rem Child.cmd", which switched Blighter off and stopped recording.)

@@ -6,7 +6,8 @@
 #     Filtered   the filters on the Filters tab apply (normal)
 #     Block all  every website and Discord blocked; the home network stays
 #                as its own switch says
-#     Open all   every website and Discord allowed
+#     Open all   everything allowed out of the PC - websites, games, the
+#                Store, Discord (since 1.4.0; before, websites only)
 #   The filters are kept whatever is chosen, so Filtered puts them straight
 #   back.  The PC's firewall stays on in all three, so activity is ALWAYS
 #   recorded.  (Open all replaces 1.2.x's Pause / Resume on the PC tab.)
@@ -60,7 +61,7 @@ CHOICES = (
      "Every website and Discord are blocked.  The home network stays as its switch on the "
      "Filters tab says, and this app can always reach the PC."),
     (domains.CONTROL_OPEN, "Open all",
-     "Every website and Discord are allowed.  Activity is still recorded."),
+     "Everything is allowed - websites, games, apps and Discord.  Browsing is still recorded."),
 )
 
 ACTIONS = {
@@ -496,8 +497,8 @@ class ControlsTab(QWidget):
                                 f"for troubleshooting) - {child.name} has open internet access and NO activity "
                                 "is recorded.  Choose any setting below to switch it back on.")
         elif state == domains.CONTROL_OPEN:
-            self.banner.setText(f"OPEN ALL on {child.name}'s PC - every website and Discord are allowed.  "
-                                "Activity is still recorded.")
+            self.banner.setText(f"OPEN ALL on {child.name}'s PC - everything is allowed (websites, games, apps, "
+                                "Discord).  Browsing is still recorded.")
         elif state == domains.CONTROL_BLOCK:
             self.banner.setText(f"BLOCK ALL on {child.name}'s PC - every website and Discord are blocked.")
         self.banner.setVisible(bool(info.get("bypassed")) or state != domains.CONTROL_FILTERED)
