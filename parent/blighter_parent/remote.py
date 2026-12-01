@@ -25,7 +25,12 @@
 # A command that times out is NOT retried (that only doubled the wait);
 # a dropped connection (PC slept) is reconnected once.
 # Logging out closes the SSH session on the PC; this happens on request
-# (Log out button / menu) and when the app closes.  (There is no automatic
+# (Log out button / menu) and when the app closes.
+# Closing the app (since 1.4.2): commands that CHANGE the PC (WRITE_COMMANDS)
+# are counted while they run (writes_in_flight); the app waits only for
+# those.  Everything else - activity collection, reads, searches - is simply
+# cut off (abort_all closes the connections without waiting) and is repeated
+# next time.  (There is no automatic
 # log-out after a few idle minutes any more: while logged in, the app keeps
 # collecting the child's activity - see collector.py.)
 #
@@ -53,6 +58,24 @@ from . import discovery
 HELPER = "/usr/sbin/blighter-apply"
 WIN_HELPER = r"C:\ProgramData\BlighterChild\blighter-apply.cmd"
 _SAFE_ARG = re.compile(r"^[A-Za-z0-9_:-]{1,32}$")   # ":" for "extend HH:MM" (1.4.0)
+
+
+# Helper commands that change the PC; the app waits for these when closing.
+WRITE_COMMANDS = {"set", "reload", "filtered", "block", "open", "logout", "shutdown", "restart",
+                  "action", "login-set", "extend"}
+_writes = 0
+_writes_lock = threading.Lock()
+
+
+def writes_in_flight():
+    """How many commands that change a PC are running now."""
+    return _writes
+
+
+def _count_write(delta):
+    global _writes
+    with _writes_lock:
+        _writes = max(0, _writes + delta)
 
 
 DISCOVERY_INTERVAL = 60          # seconds between searches for one child's PC
@@ -219,6 +242,26 @@ class Remote:
 
     def run_helper(self, args, stdin_text=None, timeout=90):
         """Run the helper; returns (exit_code, stdout, stderr)."""
+        write = bool(args) and args[0] in WRITE_COMMANDS
+        if write:
+            _count_write(1)
+        try:
+            return self._run_helper(args, stdin_text, timeout)
+        finally:
+            if write:
+                _count_write(-1)
+
+    def abort(self):
+        """Close the connection at once, without waiting for a command in
+        progress (it fails straight away).  Used when the app closes."""
+        client, self._client = self._client, None
+        if client:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+    def _run_helper(self, args, stdin_text, timeout):
         self.last_used = time.monotonic()
         with self._lock:
             for attempt in (1, 2):
@@ -417,3 +460,11 @@ class RemoteManager:
             self._remotes.clear()
         for r in rs:
             r.close()
+
+    def abort_all(self):
+        """Closing the app: drop every connection without waiting."""
+        with self._lock:
+            rs = list(self._remotes.values())
+            self._remotes.clear()
+        for r in rs:
+            r.abort()

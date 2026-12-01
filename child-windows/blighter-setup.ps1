@@ -107,7 +107,7 @@ $ErrorActionPreference = "Stop"
 # Progress bars are hidden (they flash on and off and look like a fault);
 # slow steps print their own "still working" lines instead.
 $ProgressPreference    = "SilentlyContinue"
-$Version   = "1.4.1"
+$Version   = "1.4.2"
 $Admin     = "blighter"
 $Dest      = Join-Path $env:ProgramData "BlighterChild"
 $Src       = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -633,7 +633,7 @@ if (-not (Test-Path $Dest)) { New-Item -ItemType Directory -Path $Dest | Out-Nul
 Lock-Folder $Dest
 if ((Resolve-Path $Src).Path.TrimEnd('\') -ne (Resolve-Path $Dest).Path.TrimEnd('\')) {
     foreach ($item in "blighter-apply.py", "blighter-apply.cmd", "blighter-system.ps1", "blighter-setup.ps1",
-                      "domains.py", "blockpage.py", "logtail.py", "lockout.py", "blighter-warning.ps1",
+                      "domains.py", "blockpage.py", "logtail.py", "lockout.py", "blighter-warning.py",
                       "squid.conf", "python", "LICENSE.txt",
                       "Remove Blighter Child.cmd", "Blighter Open All.cmd", "Blighter Filtered.cmd",
                       "blighter-details.ps1", "Blighter-Details.cmd") {
@@ -642,8 +642,9 @@ if ((Resolve-Path $Src).Path.TrimEnd('\') -ne (Resolve-Path $Dest).Path.TrimEnd(
         Copy-Item $from $Dest -Recurse -Force
     }
 }
-# 1.2.x's local switches (Pause switched Blighter off and stopped recording).
-foreach ($old in "Pause Blighter Child.cmd", "Resume Blighter Child.cmd") {
+# Files no longer used: 1.2.x's local switches (Pause switched Blighter off and
+# stopped recording) and 1.4.0-1.4.1's PowerShell warning box.
+foreach ($old in "Pause Blighter Child.cmd", "Resume Blighter Child.cmd", "blighter-warning.ps1") {
     Remove-Item (Join-Path $Dest $old) -Force -ErrorAction SilentlyContinue
 }
 Get-ChildItem $Dest -Recurse -File | Unblock-File -ErrorAction SilentlyContinue

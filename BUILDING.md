@@ -67,7 +67,7 @@ Windows child package bundles the python.org embeddable Python (PSF License).
 | `child/files/usr/share/blighter-child/squid.conf` | Managed Squid configuration |
 | `child-windows/blighter-setup.ps1` | Windows PC setup / removal |
 | `child-windows/blighter-system.ps1` | Windows whole-PC firewall, proxy policies, self-repair task |
-| `child-windows/blighter-warning.ps1` | Windows: the warning box shown in the child's session (since 1.4.0) |
+| `child-windows/blighter-warning.py` | Windows: the warning box shown in the child's session, with no console window (since 1.4.2; replaces 1.4.0's blighter-warning.ps1) |
 | `child-windows/blighter-apply.py` / `.cmd` | Windows helper the app runs over SSH (same commands as Ubuntu's) |
 | `child-windows/squid.conf` | Managed Squid configuration for Squid for Windows |
 | `child-windows/blighter-details.ps1` | Windows: connection details, repair and password change for a parent |

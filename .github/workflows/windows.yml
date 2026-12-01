@@ -664,10 +664,15 @@ jobs:
           $r = & $h action cancel | ConvertFrom-Json
           if (-not $r.ok -or $r.login.pending) { throw "cancel failed: $($r.message)" }
           Write-Host "OK: warned restart waited and was cancelled"
-          # The warning box script parses (it can't be shown without a desktop session here).
-          $tok = $null; $errs = $null
-          [void][System.Management.Automation.Language.Parser]::ParseFile("C:\ProgramData\BlighterChild\blighter-warning.ps1", [ref]$tok, [ref]$errs)
-          if ($errs) { throw "blighter-warning.ps1: $errs" }
+          # The warning box: pythonw.exe is installed, the script decodes its text
+          # (the box itself can't be shown without a desktop session here),
+          # and 1.4.0's PowerShell version is gone.
+          if (-not (Test-Path "C:\ProgramData\BlighterChild\python\pythonw.exe")) { throw "pythonw.exe missing" }
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("Test warning"))
+          $t = & "C:\ProgramData\BlighterChild\python\python.exe" -I -X utf8 "C:\ProgramData\BlighterChild\blighter-warning.py" $b64 --print
+          if ($t -ne "Test warning") { throw "blighter-warning.py printed: $t" }
+          if (Test-Path "C:\ProgramData\BlighterChild\blighter-warning.ps1") { throw "old blighter-warning.ps1 still installed" }
+          Write-Host "OK: warning box script"
           # Leave it locked: the uninstaller must unlock it (checked after removal).
           $r = '{"enabled":true,"days":[[],[],[],[],[],[],[]],"warn":0,"at_lock":"logout"}' | & $h login-set | ConvertFrom-Json
           WaitLocked $true

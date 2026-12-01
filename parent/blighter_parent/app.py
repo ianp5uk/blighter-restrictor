@@ -40,6 +40,13 @@
 # Text size: View > Larger / Smaller / Normal text (Ctrl +, Ctrl -, Ctrl 0),
 # remembered between runs - for high-resolution screens.
 # Look and feel (colours, buttons, cursor, Linux font/check boxes): style.py.
+# Since 1.4.2 the app's shield icon sits at the top right, over the menu
+# bar and the tab bar (BrandIcon; hidden if the window is too narrow).
+# Closing (since 1.4.2): the app quits at once unless a change is still
+# being sent to a PC (Apply, a Controls setting, login times...).  Then a
+# "Shutting down" overlay with counting dots shows it is not frozen, and
+# the app quits as soon as the change has gone.  Background work (activity
+# collection, reads, searches for a PC) is cut off, never waited for.
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -52,8 +59,9 @@
 
 import os
 import sys
+import time
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox,
@@ -68,7 +76,7 @@ from .config_store import Store
 from .controls_tab import ControlsTab
 from .dialogs import ChildDialog, ReconnectDialog, ask_password
 from .pc_tab import PCTab
-from .remote import RemoteManager, is_reachable, search_allowed
+from .remote import RemoteManager, is_reachable, search_allowed, writes_in_flight
 from .rules_tab import RulesTab
 from .shared import domains
 from .workers import busy_signal, run_bg
@@ -98,6 +106,80 @@ def _dot(colour):
     p.drawEllipse(1, 1, 12, 12)
     p.end()
     return QIcon(pm)
+
+
+CLOSE_WAIT_LIMIT = 300     # seconds: the longest a change to a PC may take (see remote.py)
+
+
+class BrandIcon(QLabel):
+    """The shield icon at the top right, over the menu bar and the tab bar."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setToolTip(APP_NAME)
+        self._size = 0
+
+    def place(self, menubar, tabbar):
+        """Size it to cover both bars and put it at the right; hide it if it
+        would cover a menu or a tab."""
+        win = self.parentWidget()
+        top = menubar.mapTo(win, menubar.rect().topLeft()).y()
+        bottom = tabbar.mapTo(win, tabbar.rect().bottomLeft()).y()
+        size = max(16, bottom - top - 2)
+        if size != self._size:
+            dpr = self.devicePixelRatioF()
+            pm = QIcon(ICON_PATH).pixmap(QSize(size, size), dpr)
+            self.setPixmap(pm)
+            self.setFixedSize(size, size)
+            self._size = size
+        x = win.width() - size - 8
+        menu_end = max((menubar.actionGeometry(a).right() for a in menubar.actions()), default=0)
+        tabs_end = tabbar.mapTo(win, tabbar.tabRect(tabbar.count() - 1).topRight()).x() if tabbar.count() else 0
+        self.move(x, top + 1)
+        self.setVisible(x > max(menu_end, tabs_end) + 12)
+        self.raise_()
+
+
+class ShuttingDown(QWidget):
+    """Covers the window while a change is still being sent to a PC, so the
+    app clearly hasn't frozen: "Shutting down" with dots counting 0 to 6."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setStyleSheet("ShuttingDown { background: rgba(0, 0, 0, 150); }")
+        self.label = QLabel("", self)
+        f = QFont(self.font())
+        f.setPointSizeF(f.pointSizeF() * 1.8)
+        f.setBold(True)
+        self.label.setFont(f)
+        self.label.setStyleSheet("color: white;")
+        self.note = QLabel("Waiting for a change to finish reaching the PC.", self)
+        self.note.setStyleSheet("color: white;")
+        lay = QVBoxLayout(self)
+        lay.addStretch()
+        lay.addWidget(self.label, 0, Qt.AlignHCenter)
+        lay.addWidget(self.note, 0, Qt.AlignHCenter)
+        lay.addStretch()
+        # Room for six dots so the text doesn't jump about.
+        self.label.setMinimumWidth(self.label.fontMetrics().horizontalAdvance("Shutting down ......") + 4)
+        self._dots = 0
+        self._timer = QTimer(self, interval=350)
+        self._timer.timeout.connect(self._step)
+        self.hide()
+
+    def _step(self):
+        self.label.setText("Shutting down " + "." * self._dots)
+        self._dots = (self._dots + 1) % 7
+
+    def start(self):
+        self.setGeometry(self.parentWidget().rect())
+        self._dots = 0
+        self._step()
+        self._timer.start()
+        self.show()
+        self.raise_()
 
 
 class MainWindow(QMainWindow):
@@ -173,9 +255,14 @@ class MainWindow(QMainWindow):
         split.addWidget(self.tabs)
         split.setStretchFactor(1, 1)
         split.setChildrenCollapsible(False)
+        split.splitterMoved.connect(lambda *_: self._place_brand())
         split.setHandleWidth(8)           # easier to grab
         split.setSizes([240, 900])
         self.setCentralWidget(split)
+        self.brand = BrandIcon(self)
+        self.shutting = ShuttingDown(self)
+        self._closing = False
+        self._close_started = 0.0
 
         # ---- menu
         m = self.menuBar().addMenu("&File")
@@ -359,6 +446,7 @@ class MainWindow(QMainWindow):
             t.verticalHeader().setDefaultSectionSize(row)
         icon = max(14, int(14 * self.scale / 100))
         self.list.setIconSize(QSize(icon, icon))
+        QTimer.singleShot(0, self._place_brand)       # the bars change height with the text
 
     def _child_by_id(self, cid):
         return next((c for c in self.store.children if c.id == cid), None)
@@ -545,15 +633,58 @@ class MainWindow(QMainWindow):
                           "provide the complete source code.<br><br>Settings: "
                           f"{self.store.path}")
 
+    def _place_brand(self):
+        self.brand.place(self.menuBar(), self.tabs.tabBar())
+        if self.shutting.isVisible():
+            self.shutting.setGeometry(self.rect())
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._place_brand()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QTimer.singleShot(0, self._place_brand)
+
     def closeEvent(self, ev):
+        if self._closing == "done":     # the wait is over; Qt 6's quit() closes windows again
+            ev.accept()
+            return
+        if self._closing:               # already waiting for a change to reach a PC
+            ev.ignore()
+            return
         if self.rules.is_dirty():
             r = QMessageBox.question(self, "Unsaved changes", "Quit and discard unsaved filter changes?")
             if r != QMessageBox.Yes:
                 ev.ignore()
                 return
         self.collector.stop_all()
-        self.remotes.close_all()
+        if writes_in_flight():
+            # A change is still on its way to a PC: wait for it, visibly.
+            self._closing = True
+            self._close_started = time.monotonic()
+            self.shutting.start()
+            self._close_timer = QTimer(self, interval=100)
+            self._close_timer.timeout.connect(self._close_when_sent)
+            self._close_timer.start()
+            ev.ignore()
+            return
+        self._finish_close()
         ev.accept()
+
+    def _close_when_sent(self):
+        if writes_in_flight() and time.monotonic() - self._close_started < CLOSE_WAIT_LIMIT:
+            return
+        self._close_timer.stop()
+        self._closing = "done"
+        self._finish_close()
+        QApplication.quit()
+
+    def _finish_close(self):
+        """Cut off background work: queued jobs dropped, connections closed
+        without waiting.  main() then exits without waiting for threads."""
+        QThreadPool.globalInstance().clear()
+        self.remotes.abort_all()
 
 
 def _windowed_logging():
@@ -576,9 +707,17 @@ def main():
     app.setDesktopFileName("blighter-restrictor")
     style.setup(app)
     win = MainWindow()
-    app.aboutToQuit.connect(win.remotes.close_all)
+    app.aboutToQuit.connect(win.remotes.abort_all)
     win.show()
     if "--self-test" in sys.argv:  # used by the Windows build to check the exe starts
         print("self-test: window shown", flush=True)
         QTimer.singleShot(3000, app.quit)
-    sys.exit(app.exec())
+    code = app.exec()
+    # Don't wait for background threads still finishing a cut-off read or a
+    # network search: give them a moment, then leave.  (Settings are always
+    # saved straight away, and the store's lock makes sure no save is half done.)
+    QThreadPool.globalInstance().waitForDone(1000)
+    with win.store._lock:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)

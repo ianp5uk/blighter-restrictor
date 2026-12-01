@@ -151,7 +151,9 @@ class RulesTab(QWidget):
         # Row 2: the mode, and the "Unsaved changes" note.
         modes = QWidget()
         row2 = FlowLayout(modes)
-        row2.addWidget(hbox(QLabel("<b>Mode:</b>"), self.rb_block, self.rb_allow))
+        # About three characters' room between the two modes (en spaces, so
+        # the gap grows with View > Larger text).
+        row2.addWidget(hbox(QLabel("<b>Mode:</b>"), self.rb_block, QLabel("\u2002\u2002\u2002"), self.rb_allow))
         row2.addWidget(self.dirty_label)
         # Shown while the tab holds last known filters rather than the PC's answer.
         self.stale_label = QLabel("")

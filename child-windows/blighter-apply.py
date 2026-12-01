@@ -63,8 +63,9 @@
 # putting back the logon hours it had before (normally "all").  Only the
 # recorded child account is ever locked - never an administrator, never
 # "blighter".  Warnings appear in the child's session as a small Blighter
-# message box (blighter-warning.ps1, started there by a one-off task;
-# msg.exe is missing on Windows Home).
+# message box (blighter-warning.py under the bundled pythonw.exe, so no
+# console window shows; started there by a one-off task; msg.exe is
+# missing on Windows Home).
 #   banner              (since 1.4.0; used by blighter-setup.ps1 and
 #                       Blighter-Details.cmd) rewrite ssh-banner in this
 #                       folder, the one line the SSH server shows the
@@ -100,7 +101,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Ubuntu he
 import logtail  # noqa: E402  (incremental log reading, same file as the Ubuntu helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Ubuntu helper)
 
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 PLATFORM = "windows"
 SERVICE = "squidsrv"            # service name used by Diladele's installer
 CHILD_CONF = os.path.join(HERE, "child.conf")
@@ -112,7 +113,8 @@ LEGACY_PAUSED = os.path.join(STATE_DIR, "paused")  # 1.2.x "Pause Blighter Child
 LEGACY_OPEN = os.path.join(STATE_DIR, "open")      # 1.2.x parent app's Pause (now Open all)
 LOGIN_DIR = os.path.join(STATE_DIR, "login")      # login times: schedule, extra time, warned action, lock state
 PREV_HOURS = os.path.join(LOGIN_DIR, "previous-logon-hours")
-WARNING_PS1 = os.path.join(HERE, "blighter-warning.ps1")
+WARNING_PY = os.path.join(HERE, "blighter-warning.py")
+PYTHONW = os.path.join(HERE, "python", "pythonw.exe")     # no console window
 TASK_PATH = "\\Blighter Restrictor\\"
 LOGIN_TASK = TASK_PATH + "Login times"
 ADMIN_USER = "blighter"
@@ -908,12 +910,12 @@ class WindowsPC:
         one-off scheduled task (works on Windows Home too; best effort)."""
         import base64
         sessions = _child_sessions()
-        if not sessions or not os.path.exists(WARNING_PS1):
+        if not sessions or not os.path.exists(WARNING_PY) or not os.path.exists(PYTHONW):
             return
         enc = base64.b64encode(text.encode("utf-8")).decode("ascii")
         ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell",
                           "v1.0", "powershell.exe")
-        arg = f'-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{WARNING_PS1}" -Text {enc}'
+        arg = f'-I -X utf8 "{WARNING_PY}" {enc}'
         name = f"Warning {int(time.time())}"
         lines = [
             "$ErrorActionPreference = 'Stop'",
@@ -922,7 +924,7 @@ class WindowsPC:
             "Get-ScheduledTask -TaskPath $tp -ErrorAction SilentlyContinue | "
             "Where-Object { $_.TaskName -like 'Warning *' -and $_.State -ne 'Running' } | "
             "Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue",
-            f"$a = New-ScheduledTaskAction -Execute {_ps_quote(ps)} -Argument {_ps_quote(arg)}",
+            f"$a = New-ScheduledTaskAction -Execute {_ps_quote(PYTHONW)} -Argument {_ps_quote(arg)}",
             "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
             "-ExecutionTimeLimit (New-TimeSpan -Minutes 30)",
         ]
