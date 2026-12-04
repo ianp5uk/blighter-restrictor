@@ -40,7 +40,9 @@
 #                       replying (so the parent app gets the answer)
 #   action logout|restart|shutdown 0|5|15
 #                       the same, straight away (0) or after a warning on the
-#                       child's screen at 5 minutes, or at 15 and 5 minutes
+#                       child's screen at 5 and 1 minutes, or at 15, 5 and 1
+#                       minutes (1 minute since 1.4.3); it counts elapsed
+#                       time and ends with a restart or the child signing out
 #                       (since 1.4.0).  "action cancel" cancels a waiting one
 #   login-set           read the login times JSON on stdin (see
 #                       common/lockout.py) and put it in force
@@ -87,7 +89,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Windows h
 import logtail  # noqa: E402  (incremental log reading, same file as the Windows helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Windows helper)
 
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 BASE = "/etc/squid/blighter"
 MODE_FILE = os.path.join(BASE, "mode")
 ALLOW_FILE = os.path.join(BASE, "allow.list")
@@ -672,6 +674,20 @@ class LinuxPC:
         code, text = run(["loginctl", "terminate-user", user])
         return code == 0, text
 
+    # for delayed actions (since 1.4.3): elapsed time, this boot, the child's sign-ins
+    def uptime(self):
+        return time.clock_gettime(time.CLOCK_BOOTTIME)      # counts suspend; clock changes don't matter
+
+    def boot_id(self):
+        return read("/proc/sys/kernel/random/boot_id").strip()
+
+    def child_sessions(self):
+        user = child_user()
+        if not user:
+            return []
+        code, text = run(["loginctl", "show-user", user, "-p", "Sessions", "--value"])
+        return text.split() if code == 0 else []       # logind never reuses an id within a boot
+
     def power(self, action):
         verb = "poweroff" if action == "shutdown" else "reboot"
         code, text = run(["systemctl", verb]) if have_systemd() else \
@@ -695,8 +711,9 @@ class LinuxPC:
                               "notify-send", "--urgency=critical", "--app-name=Blighter Restrictor",
                               "--icon=dialog-warning", title, text],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError:
-            pass
+            self.log(f"warning sent to {user}'s desktop")
+        except OSError as e:
+            self.log(f"warning not shown: {e}")
 
     def bypassed(self):
         return False

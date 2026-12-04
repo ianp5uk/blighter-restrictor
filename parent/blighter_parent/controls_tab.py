@@ -19,18 +19,28 @@
 #   the three switches it back on.
 #   Login times (since 1.4.0) - up to two allowed periods for each day of
 #     the week; outside them the child's account is locked (no new logins)
-#     and a child who is logged in is warned (15 and 5 minutes, 5 only, or
-#     not at all) and then logged out, or the PC is shut down.  A strip for
-#     each day shows the allowed (green) and locked (grey) times.  "Extra
-#     time" allows logging in until a chosen time today and ends by itself.
+#     and a child who is logged in is warned (at 15, 5 and 1 minutes, at 5
+#     and 1, or not at all - the 1-minute warning since 1.4.3) and then
+#     logged out, or the PC is shut down.  Times are typed as HH:MM, any
+#     minute (since 1.4.3; before, long drop-down lists in 5-minute steps):
+#     9:05 becomes 09:05, 00:00 is only a start and 24:00 only an end, and a
+#     bad time is marked red and can't be applied.  A strip for each day
+#     shows the allowed (green) and locked (grey) times.  "Extra time"
+#     allows logging in until a chosen time today and ends by itself.
+#     Login times follow the PC's own clock, so when the PC is read the tab
+#     compares that clock with this one and warns if they differ by more
+#     than 2 minutes (since 1.4.3).
 #     The schedule is kept and enforced on the PC itself (common/lockout.py),
 #     so it works with this app closed.  Only the child's account is locked;
 #     the PC refuses a schedule if that account is an administrator.
 #   This PC - Log child out, Restart PC, Shut down PC.  Each asks first
 #   (unsaved work on the PC is lost), then happens straight away or after a
-#   warning on the child's screen: at 5 minutes, or at 15 and 5 minutes
-#   (since 1.4.0).  A waiting action can be cancelled.  Log out does not
-#   stop the child logging back in unless login times lock the account.
+#   warning on the child's screen: at 5 and 1 minutes, or at 15, 5 and 1
+#   minutes (since 1.4.0; 1 minute since 1.4.3).  A waiting action can be
+#   cancelled.  Since 1.4.3 it counts elapsed time on the PC (a clock
+#   correction doesn't make it early) and is dropped if the PC restarts or
+#   the child signs out first.  Log out does not stop the child logging
+#   back in unless login times lock the account.
 # Everything is read from the PC itself ("get") when a PC is selected or
 # "Read from PC" is pressed.  Like the Filters tab, every request is tagged
 # with the PC and a sequence number, so a slow or offline PC can't leave the
@@ -48,8 +58,10 @@
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QMessageBox, QPushButton, QRadioButton,
+                               QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton,
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+import sys
+import time
 
 from .shared import domains, lockout
 from .workers import run_bg
@@ -75,12 +87,13 @@ ACTIONS = {
                  "until someone switches it on again."),
 }
 
-WARN_ACTION = ((0, "Straight away"), (5, "After a 5-minute warning"), (15, "After 15 and 5-minute warnings"))
-WARN_LOCK = ((15, "Warnings at 15 and 5 minutes"), (5, "A warning at 5 minutes only"), (0, "No warning"))
+WARN_ACTION = ((0, "Straight away"), (5, "After warnings at 5 and 1 minutes"),
+               (15, "After warnings at 15, 5 and 1 minutes"))
+WARN_LOCK = ((15, "Warnings at 15, 5 and 1 minutes"), (5, "Warnings at 5 and 1 minutes"), (0, "No warning"))
 AT_LOCK = (("logout", "Log the child out"), ("shutdown", "Shut down the PC"))
 SHORT_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-FROM_TIMES = lockout.all_times()                             # 00:00 .. 23:55
-TO_TIMES = lockout.all_times(include_24=True)[1:]             # 00:05 .. 24:00
+CLOCK_LIMIT = 120          # seconds: warn if the PC's clock differs from this one by more
+CLOCK_MAX_WAIT = 60        # seconds: a slower reply can't measure it well enough
 DEFAULT_PERIOD = ("07:00", "21:00")
 ALLOWED_COLOUR = QColor("#2e9d4f")
 LOCKED_COLOUR = QColor("#b9b9b9")
@@ -117,8 +130,69 @@ def pending_text(pending):
         return ""
     noun = lockout.ACTION_NOUNS.get(pending.get("action"), "action")
     warn = pending.get("warn")
-    how = {15: "warnings at 15 and 5 minutes", 5: "a warning at 5 minutes"}.get(warn, "")
-    return f"Waiting: <b>{noun}</b> at {pending.get('at', '?')}" + (f", with {how}." if how else ".")
+    how = {15: "warnings at 15, 5 and 1 minutes", 5: "warnings at 5 and 1 minutes"}.get(warn, "")
+    mins = pending.get("in_minutes")
+    when = (f"in {mins} minute{'s' if mins != 1 else ''} (about {pending.get('at', '?')})"
+            if isinstance(mins, int) else f"at {pending.get('at', '?')}")
+    return f"Waiting: <b>{noun}</b> {when}" + (f", with {how}." if how else ".")
+
+
+def clock_difference(pc_clock, sent, received):
+    """Seconds the PC's clock is ahead (+) or behind (-) this one, or None if
+    the reply took too long to tell.  The PC read its clock somewhere between
+    sending and receiving, so compare with the middle of that interval."""
+    if not isinstance(pc_clock, (int, float)) or received - sent > CLOCK_MAX_WAIT:
+        return None
+    return pc_clock - (sent + received) / 2
+
+
+def clock_text(diff, name):
+    """The warning for a clock difference, or "" if within the limit."""
+    if diff is None or abs(diff) <= CLOCK_LIMIT:
+        return ""
+    mins = round(abs(diff) / 60)
+    way = "ahead of" if diff > 0 else "behind"
+    return (f"<b>{name}'s PC clock is about {mins} minutes {way} this PC's.</b>  Login times follow the "
+            "PC's clock, so they may lock or unlock at the wrong time.  (This compares the two clocks; "
+            "it can't tell which is right.)")
+
+
+class TimeField(QLineEdit):
+    """A typed HH:MM time (since 1.4.3).  end=True: an end time (24:00 allowed, 00:00 not)."""
+
+    def __init__(self, on_change, end=False):
+        super().__init__()
+        self.end = end
+        self.error = ""
+        self.setMaxLength(5)
+        self.setPlaceholderText("HH:MM")
+        self.setAlignment(Qt.AlignCenter)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.textChanged.connect(self._check)
+        self.textChanged.connect(on_change)
+        self.editingFinished.connect(self._tidy)
+
+    def sizeHint(self):
+        fm = self.fontMetrics()
+        return QSize(fm.horizontalAdvance("00:00") + fm.height() * 2, super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def value(self):
+        """"HH:MM" or "" if not valid."""
+        return lockout.typed_time(self.text(), self.end)[0]
+
+    def _check(self, *_):
+        self.error = lockout.typed_time(self.text(), self.end)[1]
+        self.setStyleSheet("" if not self.error else "QLineEdit { border: 2px solid #c0392b; }")
+        self.setToolTip(self.error or ("End time, HH:MM (24:00 = the end of the day)" if self.end
+                                       else "Start time, HH:MM (00:00 = the start of the day)"))
+
+    def _tidy(self):
+        v = self.value()
+        if v and v != self.text():
+            self.setText(v)                 # 9:05 -> 09:05
 
 
 class DayStrip(QWidget):
@@ -188,14 +262,9 @@ class PeriodEditor:
 
     def __init__(self, on_change):
         self.check = QCheckBox()
-        self.start = QComboBox()
-        self.start.addItems(FROM_TIMES)
-        self.end = QComboBox()
-        self.end.addItems(TO_TIMES)
+        self.start = TimeField(on_change)
+        self.end = TimeField(on_change, end=True)
         self.to = QLabel("to")
-        for w in (self.start, self.end):
-            w.setMaxVisibleItems(16)
-            w.currentIndexChanged.connect(on_change)
         self.check.toggled.connect(self._toggled)
         self.check.toggled.connect(on_change)
         self._toggled(False)
@@ -207,13 +276,24 @@ class PeriodEditor:
     def set(self, period):
         self.check.setChecked(bool(period))
         a, b = period or DEFAULT_PERIOD
-        self.start.setCurrentIndex(max(0, self.start.findText(a)))
-        self.end.setCurrentIndex(max(0, self.end.findText(b)))
+        self.start.setText(a)
+        self.end.setText(b)
 
     def get(self):
+        """[start, end] as typed (tidied if valid), or None if not ticked."""
         if not self.check.isChecked():
             return None
-        return [self.start.currentText(), self.end.currentText()]
+        return [self.start.value() or self.start.text().strip(), self.end.value() or self.end.text().strip()]
+
+    def errors(self):
+        """Problems with the typed times, if the period is ticked."""
+        if not self.check.isChecked():
+            return []
+        out = []
+        for what, f in (("start", self.start), ("end", self.end)):
+            if f.error:
+                out.append(f"{what} {f.text().strip() or '(empty)'}: {f.error}")
+        return out
 
 
 class ControlsTab(QWidget):
@@ -254,6 +334,10 @@ class ControlsTab(QWidget):
 
         self.state_label = QLabel("")
         self.state_label.setWordWrap(True)
+        self.clock_label = QLabel("")
+        self.clock_label.setWordWrap(True)
+        self.clock_label.setStyleSheet("background:#f6d7a7; color:#5a3b00; padding:6px;")
+        self.clock_label.hide()
         self.banner = QLabel("")
         self.banner.setWordWrap(True)
         self.banner.setStyleSheet("background:#c0392b; color:white; padding:8px; font-weight:bold;")
@@ -303,6 +387,11 @@ class ControlsTab(QWidget):
             self.periods.append(pair)
         grid.setColumnStretch(11, 1)
         lb.addLayout(grid)
+        self.time_error = QLabel("")
+        self.time_error.setWordWrap(True)
+        self.time_error.setStyleSheet("color:#c0392b;")
+        self.time_error.hide()
+        lb.addWidget(self.time_error)
 
         copy = QHBoxLayout()
         self.b_copy_week = QPushButton("Copy Monday to Tue-Fri")
@@ -359,10 +448,8 @@ class ControlsTab(QWidget):
         lb.addWidget(line)
         xrow = QHBoxLayout()
         xrow.addWidget(QLabel("Extra time: allow logging in until"))
-        self.extra_time = QComboBox()
-        self.extra_time.addItems(FROM_TIMES)
-        self.extra_time.setMaxVisibleItems(16)
-        self.extra_time.setCurrentText("22:00")
+        self.extra_time = TimeField(lambda *_: self._enable() if hasattr(self, "btn_read") else None)
+        self.extra_time.setText("22:00")
         xrow.addWidget(self.extra_time)
         xrow.addWidget(QLabel("today"))
         self.b_extra = QPushButton("Allow")
@@ -422,6 +509,7 @@ class ControlsTab(QWidget):
         lay.addLayout(top)
         lay.addWidget(self.banner)
         lay.addWidget(self.state_label)
+        lay.addWidget(self.clock_label)
         lay.addWidget(access)
         lay.addWidget(self.login_box)
         lay.addWidget(pc)
@@ -461,11 +549,15 @@ class ControlsTab(QWidget):
         for w in (self.b_copy_week, self.b_copy_end, *self.warn_radios.values(), *self.at_radios.values(),
                   *self.strips, *self.day_labels):
             w.setEnabled(on)
-        self.b_apply_login.setEnabled(has_login and self.dirty)
+        bad = [f"{SHORT_DAYS[d]} {e}" for d, pair in enumerate(self.periods) for ed in pair for e in ed.errors()] \
+            if on else []
+        self.time_error.setText("Please correct: " + ";  ".join(bad) if bad else "")
+        self.time_error.setVisible(bool(bad))
+        self.b_apply_login.setEnabled(has_login and self.dirty and not bad)
         self.b_undo_login.setEnabled(has_login and self.dirty)
         live = has_login and bool(self.login.get("limited"))
         self.extra_time.setEnabled(live)
-        self.b_extra.setEnabled(live)
+        self.b_extra.setEnabled(live and bool(self.extra_time.value()))
         self.b_extra_end.setEnabled(live and bool(self.login.get("extension")))
         pending = has_login and bool(self.login.get("pending"))
         self.b_cancel.setVisible(pending)
@@ -622,7 +714,10 @@ class ControlsTab(QWidget):
         if not self.child or self.busy:
             return
         child = self.child
-        until = "" if end else self.extra_time.currentText()
+        until = "" if end else self.extra_time.value()
+        if not end and not until:
+            QMessageBox.warning(self, "Extra time", self.extra_time.error or "Type a time as HH:MM.")
+            return
         tag = self._begin()
 
         def ok(res):
@@ -652,6 +747,7 @@ class ControlsTab(QWidget):
         self.group.setExclusive(True)
         self.banner.hide()
         self.state_label.setText("")
+        self.clock_label.hide()
         self._show_login(None)
         self._enable()
 
@@ -662,9 +758,11 @@ class ControlsTab(QWidget):
         tag = self._begin()
         self.state_label.setText(f"Reading from {child.name}'s PC…")
 
-        def ok(data):
+        def ok(reply):
+            data, sent, received = reply
             if not self._end(tag):
                 return
+            self._show_clock(child, (data.get("login") or {}).get("clock"), sent, received)
             info = dict(data.get("control") or {})
             if not info:
                 self.known = None
@@ -688,7 +786,20 @@ class ControlsTab(QWidget):
             self.status.emit(msg)
             self._enable()
 
-        run_bg(lambda: self.remotes.get(child).get(), ok, err)
+        def call():
+            sent = time.time()
+            data = self.remotes.get(child).get()
+            return data, sent, time.time()
+
+        run_bg(call, ok, err)
+
+    def _show_clock(self, child, pc_clock, sent, received):
+        diff = clock_difference(pc_clock, sent, received)
+        text = clock_text(diff, child.name)
+        self.clock_label.setText(text)
+        self.clock_label.setVisible(bool(text))
+        if text:
+            print(f"clock check: {child.name}'s PC differs by {diff:+.0f} s", file=sys.stderr, flush=True)
 
     def _clicked(self, button):
         state = next((s for s, rb in self.radios.items() if rb is button), None)
@@ -733,8 +844,8 @@ class ControlsTab(QWidget):
         child = self.child
         warn = self.action_warn.currentData() if self.login is not None else 0
         title, question, detail = ACTIONS[key]
-        when = "now" if not warn else (f"in {warn} minutes, after warning them at 15 and 5 minutes"
-                                       if warn == 15 else "in 5 minutes, after warning them")
+        when = "now" if not warn else (f"in {warn} minutes, after warning them at 15, 5 and 1 minutes"
+                                       if warn == 15 else "in 5 minutes, after warning them at 5 and 1 minutes")
         if self.login and self.login.get("pending"):
             detail += "\n\nThis replaces the action already waiting."
         r = QMessageBox.question(self, title, question.format(name=child.name, when=when) + "\n\n" +

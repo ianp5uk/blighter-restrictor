@@ -661,6 +661,13 @@ jobs:
           if (-not $r.ok -or $r.login.pending) { throw "logout with nobody logged in should do nothing: $($r.message)" }
           $r = & $h action restart 15 | ConvertFrom-Json
           if (-not $r.ok -or $r.login.pending.action -ne "restart") { throw "restart 15 not waiting: $($r.message)" }
+          # Since 1.4.3 it counts elapsed time (uptime) and belongs to this boot.
+          $p = Get-Content "C:\ProgramData\BlighterChild\state\login\pending.json" -Raw | ConvertFrom-Json
+          if (-not $p.up_at -or $p.up_at -le $p.up_created) { throw "delayed action has no uptime deadline: $($p | ConvertTo-Json -Compress)" }
+          if (-not $p.boot) { Write-Host "NOTE: no BootId on this Windows - the uptime counter alone shows a restart" }
+          $skew = [math]::Abs($r.login.clock - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+          if ($skew -gt 120) { throw "status clock is $skew s out" }
+          Write-Host "OK: delayed action on uptime (boot '$($p.boot)'), status clock within $([int]$skew) s"
           $r = & $h action cancel | ConvertFrom-Json
           if (-not $r.ok -or $r.login.pending) { throw "cancel failed: $($r.message)" }
           Write-Host "OK: warned restart waited and was cancelled"

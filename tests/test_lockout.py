@@ -30,14 +30,25 @@ MON = dt.datetime(2026, 11, 30)   # a Monday
 
 
 class Clock:
+    """The PC's clock (t) and its uptime counter.  Setting t or sleeping is
+    time passing; jump() is only the clock being corrected."""
     def __init__(self, t):
         self.t = t
+        self.start = t
+        self.jumped = 0.0
 
     def __call__(self):
         return self.t
 
     def sleep(self, s):
         self.t += dt.timedelta(seconds=s)
+
+    def jump(self, seconds):
+        self.t += dt.timedelta(seconds=seconds)
+        self.jumped += seconds
+
+    def uptime(self):
+        return (self.t - self.start).total_seconds() - self.jumped + 1000
 
 
 class FakePC:
@@ -50,6 +61,8 @@ class FakePC:
         self.notes = []
         self.events = []
         self.off = False
+        self.boot = "boot-1"
+        self.clock = None
 
     def child_user(self):
         return self.user
@@ -80,9 +93,24 @@ class FakePC:
 
     def notify(self, title, text):
         self.notes.append(text)
+        if getattr(self, "notify_takes", 0):          # Windows: showing the box takes seconds
+            self.clock.sleep(self.notify_takes)
+
+    # since 1.4.3 (set up by EngineTests.engine)
+    def uptime(self):
+        return self.clock.uptime()
+
+    def boot_id(self):
+        return self.boot
+
+    def child_sessions(self):
+        return ["s1"] if self.logged_in else []
 
     def bypassed(self):
         return self.off
+
+    def log(self, text):
+        self.logged = getattr(self, "logged", []) + [text]
 
 
 def sched(days=None, warn=15, at_lock="logout", enabled=True):
@@ -96,7 +124,9 @@ class Rules(unittest.TestCase):
         self.assertFalse(e)
         _, e = lockout.clean_schedule(sched(days=[[["21:00", "07:00"]]] + [[]] * 6))
         self.assertTrue(any("midnight" in x for x in e))
-        _, e = lockout.clean_schedule(sched(days=[[["07:03", "08:00"]]] + [[]] * 6))
+        s, e = lockout.clean_schedule(sched(days=[[["07:03", "08:59"]]] + [[]] * 6))
+        self.assertFalse(e)                                  # any minute since 1.4.3
+        _, e = lockout.clean_schedule(sched(days=[[["07:60", "08:00"]]] + [[]] * 6))
         self.assertTrue(e)
         _, e = lockout.clean_schedule(sched(days=[[["07:00", "12:00"], ["11:00", "13:00"]]] + [[]] * 6))
         self.assertTrue(any("overlap" in x for x in e))
@@ -129,6 +159,7 @@ class EngineTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def engine(self, clock):
+        self.pc.clock = clock
         return lockout.Engine(self.pc, now=clock, sleep=clock.sleep)
 
     def run_minutes(self, eng, clock, minutes):
@@ -141,9 +172,10 @@ class EngineTests(unittest.TestCase):
         e = self.engine(c)
         self.assertTrue(e.set_schedule(sched())[0])
         self.run_minutes(e, c, 25)          # 20:40 .. 21:05
-        self.assertEqual(len(self.pc.notes), 2, self.pc.notes)
+        self.assertEqual(len(self.pc.notes), 3, self.pc.notes)
         self.assertIn("15 minutes", self.pc.notes[0])
         self.assertIn("5 minutes", self.pc.notes[1])
+        self.assertIn("1 minute ", self.pc.notes[2])
         self.assertIn("07:00 tomorrow", self.pc.notes[0])
         self.assertEqual(self.pc.events, ["lock", "logout"])
         self.assertTrue(self.pc.locked)
@@ -159,7 +191,7 @@ class EngineTests(unittest.TestCase):
         e = self.engine(c)
         e.set_schedule(sched(warn=5, at_lock="shutdown"))
         self.run_minutes(e, c, 15)
-        self.assertEqual(len(self.pc.notes), 1)
+        self.assertEqual(len(self.pc.notes), 2)             # 5 and 1
         self.assertIn("shut down", self.pc.notes[0])
         self.assertIn("shutdown", self.pc.events)
 
@@ -173,7 +205,7 @@ class EngineTests(unittest.TestCase):
         self.run_minutes(e, c, 16)
         self.assertTrue(self.pc.locked)
         self.assertIn("logout", self.pc.events)
-        self.assertEqual(len(self.pc.notes), 2)
+        self.assertEqual(len(self.pc.notes), 3)
 
     def test_not_logged_in_locks_at_once(self):
         self.pc.logged_in = False
@@ -259,12 +291,14 @@ class EngineTests(unittest.TestCase):
         e = self.engine(c)
         ok, msg = e.set_pending("shutdown", 15)
         self.assertTrue(ok)
-        self.assertIn("18:15", msg)
+        self.assertIn("15 minutes", msg)
         self.assertEqual(len(self.pc.notes), 1)
         self.assertIn("15 minutes", self.pc.notes[0])
+        self.assertNotIn("(at", self.pc.notes[0])           # no clock time: the clock may be wrong
         self.run_minutes(e, c, 16)
-        self.assertEqual(len(self.pc.notes), 2)
+        self.assertEqual(len(self.pc.notes), 3)
         self.assertIn("5 minutes", self.pc.notes[1])
+        self.assertIn("1 minute.", self.pc.notes[2])
         self.assertEqual(self.pc.events, ["shutdown"])
         self.assertIsNone(e.pending())
 
@@ -291,6 +325,105 @@ class EngineTests(unittest.TestCase):
         ok, msg = e.set_pending("logout", 5)
         self.assertIn("not logged in", msg)
         self.assertIsNone(e.pending())
+
+    # ---- since 1.4.3 ----
+    def test_slow_warning_box_does_not_delay_lockout(self):
+        """Showing the box takes seconds on Windows: the lock must still come on time."""
+        self.pc.notify_takes = 5
+        c = Clock(MON.replace(hour=20, minute=40))
+        e = self.engine(c)
+        e.set_schedule(sched())
+        self.run_minutes(e, c, 25)
+        self.assertEqual(len(self.pc.notes), 3, self.pc.notes)
+        self.assertEqual(self.pc.events, ["lock", "logout"])
+        self.assertNotIn("unannounced", " ".join(getattr(self.pc, "logged", [])))
+
+    def test_logout_within_a_minute_of_lock_time(self):
+        self.pc.notify_takes = 8
+        c = Clock(MON.replace(hour=20, minute=58, second=30))
+        e = self.engine(c)
+        e._write(lockout.SCHEDULE_FILE, sched())
+        when = {}
+        orig = self.pc.logout
+        def logout():
+            when["t"] = c.t
+            return orig()
+        self.pc.logout = logout
+        for _ in range(5):
+            e.tick()
+            c.t = c.t.replace(second=0, microsecond=0) + dt.timedelta(minutes=1)
+        self.assertIn("t", when)
+        self.assertLess(abs((when["t"] - MON.replace(hour=21)).total_seconds()), 60)
+
+    def test_pending_ignores_clock_correction(self):
+        c = Clock(MON.replace(hour=8))
+        e = self.engine(c)
+        e.set_pending("shutdown", 15)
+        c.jump(2 * 3600)                                    # clock corrected 08:00 -> 10:00
+        e.tick()
+        self.assertEqual(self.pc.events, [])                # not early
+        self.run_minutes(e, c, 16)
+        self.assertEqual(self.pc.events, ["shutdown"])
+
+    def test_pending_dropped_after_restart(self):
+        c = Clock(MON.replace(hour=18))
+        e = self.engine(c)
+        e.set_pending("shutdown", 15)
+        self.pc.boot = "boot-2"                             # restarted / power cut
+        self.assertIsNone(e.pending())
+        self.assertIsNone(e.describe()["pending"])
+        self.run_minutes(e, c, 20)
+        self.assertEqual(self.pc.events, [])
+
+    def test_pending_dropped_when_uptime_restarts(self):
+        c = Clock(MON.replace(hour=18))
+        e = self.engine(c)
+        e.set_pending("restart", 5)
+        c.jumped += 5000                                    # uptime went back: a new start
+        self.assertIsNone(e.pending())
+
+    def test_pending_dropped_when_child_signs_out(self):
+        c = Clock(MON.replace(hour=18))
+        e = self.engine(c)
+        e.set_pending("shutdown", 15)
+        self.pc.logged_in = False                           # signed out (or out and in again)
+        self.run_minutes(e, c, 20)
+        self.assertEqual(self.pc.events, [])
+        self.assertIsNone(e.pending())
+
+    def test_shutdown_when_child_not_signed_in_still_happens(self):
+        self.pc.logged_in = False
+        c = Clock(MON.replace(hour=18))
+        e = self.engine(c)
+        ok, msg = e.set_pending("shutdown", 5)
+        self.assertIn("not logged in", msg)
+        self.run_minutes(e, c, 7)
+        self.assertEqual(self.pc.events, ["shutdown"])
+
+    def test_old_format_pending_dropped(self):
+        c = Clock(MON.replace(hour=18))
+        e = self.engine(c)
+        e._write(lockout.PENDING_FILE, {"action": "shutdown", "at": 0, "warn": 5, "sent": []})
+        e.tick()
+        self.assertEqual(self.pc.events, [])
+        self.assertIsNone(e.pending())
+
+    def test_typed_time(self):
+        t = lockout.typed_time
+        self.assertEqual(t("9:05"), ("09:05", ""))
+        self.assertEqual(t("0905"), ("09:05", ""))
+        self.assertEqual(t(" 21:37 "), ("21:37", ""))
+        self.assertEqual(t("00:00"), ("00:00", ""))
+        self.assertEqual(t("24:00", end=True), ("24:00", ""))
+        for bad in ("", "9", "25:00", "12:60", "1:2", "ab:cd", "24:01"):
+            self.assertEqual(t(bad)[0], "", bad)
+        self.assertIn("24:00", t("00:00", end=True)[1])
+        self.assertEqual(t("24:00")[0], "")
+
+    def test_describe_has_clock(self):
+        c = Clock(MON.replace(hour=20))
+        e = self.engine(c)
+        self.assertEqual(e.describe()["clock"], MON.replace(hour=20).timestamp())
 
     def test_describe(self):
         c = Clock(MON.replace(hour=20))

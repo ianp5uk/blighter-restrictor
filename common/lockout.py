@@ -13,18 +13,31 @@
 #   {"enabled": true,
 #    "days": [[["07:00", "08:15"], ["15:30", "21:00"]], ...],   7 lists, Monday first;
 #            each day has 0, 1 or 2 allowed periods "HH:MM" to "HH:MM"
-#            (5-minute steps, "24:00" allowed as an end, no period past midnight)
-#    "warn": 15 | 5 | 0,          minutes of warning before the lock (15 = 15 and 5)
+#            (any minute since 1.4.3 - 5-minute steps before; "00:00" is only a
+#            start and "24:00" only an end; no period past midnight)
+#    "warn": 15 | 5 | 0,          minutes of warning before the lock
+#                                 (15 = at 15, 5 and 1; 5 = at 5 and 1 - the
+#                                 1-minute warning since 1.4.3)
 #    "at_lock": "logout" | "shutdown"}
 #   Outside the allowed periods the child's account is locked (no new logins);
 #   a day with no periods is locked all day.  enabled false = no limit.
 # Extra time ("Allow until [time] today", extension.json): {"until": "YYYY-MM-DD HH:MM"}.
 #   Until then the child may log in whatever the schedule says.  It expires by itself.
-# A delayed action (pending.json): {"action", "at", "warn", "sent", "created"}.
-#   One at a time; a new one replaces it.  Warnings at 15 and/or 5 minutes.
+# A delayed action (pending.json, since 1.4.3):
+#   {"action", "warn", "sent", "created", "boot", "up_created", "up_at", "sessions"}.
+#   One at a time; a new one replaces it.  Warnings as for the lock.  It
+#   counts ELAPSED time on the PC's uptime counter ("up_at"), so correcting
+#   the PC's clock never makes it early or late.  It belongs to this boot
+#   and to the child's sign-in(s) at the time ("sessions"): after a restart,
+#   a power cut, or the child signing out (or out and in again) it is
+#   dropped.  A shutdown or restart set while the child was not signed in
+#   belongs to the boot only.  (Before 1.4.3 it kept a clock time, "at".)
 # lock state (lockstate.json): {"locked", "grace_until", "sent"} - whether THIS
 #   program locked the account (it never unlocks one it did not lock), and the
-#   warnings already shown.
+#   warnings already shown; "announced" = the lock moment the warnings were
+#   for (since 1.4.3 the lock moment itself, not the time after the warning
+#   box appeared - which on Windows is seconds later and made the warnings
+#   start again and the lockout come late).
 #
 # Safety rules (Engine.tick):
 #   * only the recorded child account is ever locked, never an administrator
@@ -33,6 +46,9 @@
 #     warnings: if lock time arrives unannounced (the schedule was just
 #     applied, or the PC was asleep) the warnings start then
 #   * an unreadable schedule means "no limit", never "locked"
+#   * login times follow the PC's clock (they have to); the parent app
+#     compares the PC's clock with its own ("clock" in describe()) and warns
+#     if they differ by more than 2 minutes
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -50,9 +66,9 @@ import os
 import time
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-STEP = 5                      # minutes
+STEP = 1                      # minutes (any minute since 1.4.3)
 MAX_PERIODS = 2
-WARN_CHOICES = (15, 5, 0)     # 15 = warnings at 15 and 5 minutes; 5 = at 5 only; 0 = none
+WARN_CHOICES = (15, 5, 0)     # 15 = warnings at 15, 5 and 1 minutes; 5 = at 5 and 1; 0 = none
 AT_LOCK = ("logout", "shutdown")
 ACTIONS = ("logout", "restart", "shutdown")
 ACTION_WORDS = {"logout": "log you out", "restart": "restart", "shutdown": "shut down"}
@@ -62,6 +78,7 @@ SCHEDULE_FILE = "schedule.json"
 EXTENSION_FILE = "extension.json"
 PENDING_FILE = "pending.json"
 LOCKSTATE_FILE = "lockstate.json"
+ANNOUNCE_SLACK = 60           # seconds: a lock moment within this of "announced" was warned for
 
 
 def empty_schedule():
@@ -70,12 +87,12 @@ def empty_schedule():
 
 def thresholds(warn):
     """Warning points in seconds before the event."""
-    return {15: [900, 300], 5: [300], 0: []}.get(warn, [])
+    return {15: [900, 300, 60], 5: [300, 60], 0: []}.get(warn, [])
 
 
 # ---- times ----------------------------------------------------------------------
 def parse_hhmm(text, allow_24=False):
-    """"HH:MM" -> minutes since midnight, or None.  Must be on a 5-minute step."""
+    """"HH:MM" -> minutes since midnight, or None."""
     if not isinstance(text, str) or len(text) != 5 or text[2] != ":":
         return None
     h, m = text[:2], text[3:]
@@ -94,10 +111,24 @@ def hhmm(minutes):
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
-def all_times(include_24=False):
-    """Every 5-minute time of day as "HH:MM" (for the parent app's drop-downs)."""
-    last = 24 * 60 if include_24 else 24 * 60 - STEP
-    return [hhmm(m) for m in range(0, last + 1, STEP)]
+def typed_time(text, end=False):
+    """A time typed in the parent app -> ("HH:MM", "") or ("", why not).
+    Accepts 9:05, 09:05 and 0905.  00:00 is only a start, 24:00 only an end
+    (the end of the day)."""
+    t = (text or "").strip()
+    if t.isdigit() and len(t) in (3, 4):
+        t = t[:-2] + ":" + t[-2:]
+    h, sep, m = t.partition(":")
+    if not (sep and h.isdigit() and m.isdigit() and 1 <= len(h) <= 2 and len(m) == 2):
+        return "", "Type a time as HH:MM, e.g. 08:30."
+    h, m = int(h), int(m)
+    if m > 59 or h > 24 or (h == 24 and m):
+        return "", "Hours 00-23 and minutes 00-59 (24:00 = the end of the day)."
+    if end and h == 0 and m == 0:
+        return "", "Use 24:00 for the end of the day (00:00 is the start)."
+    if not end and h == 24:
+        return "", "24:00 is the end of the day; the day starts at 00:00."
+    return hhmm(h * 60 + m), ""
 
 
 # ---- checking -------------------------------------------------------------------
@@ -122,7 +153,7 @@ def clean_schedule(data):
                 continue
             a, b = parse_hhmm(p[0]), parse_hhmm(p[1], allow_24=True)
             if a is None or b is None:
-                errors.append(f"{name}: {p[0]} to {p[1]} is not a valid time (use 5-minute steps).")
+                errors.append(f"{name}: {p[0]} to {p[1]} is not a valid time.")
                 continue
             if b <= a:
                 errors.append(f"{name}: {p[0]} to {p[1]} ends before it starts.  A period can't "
@@ -237,6 +268,12 @@ class Engine:
       notify(title, text)        show a warning on the child's screen (best effort)
       bypassed()                 True if Blighter is switched off completely
       log(text)                  optional record
+    and, for delayed actions (since 1.4.3; without them the PC's clock is used):
+      uptime()                   seconds since the PC started, counting sleep,
+                                 unaffected by clock changes
+      boot_id()                  text that changes at every start ("" if unknown)
+      child_sessions()           ids of the child's current sign-ins (each new
+                                 sign-in gets a new id; locking the screen doesn't)
     """
 
     def __init__(self, platform, now=None, sleep=None):
@@ -283,11 +320,48 @@ class Engine:
     def extension(self, now):
         return parse_extension(self._read(EXTENSION_FILE), now)
 
+    # the PC's own counters (see the class notes)
+    def _uptime(self):
+        f = getattr(self.p, "uptime", None)
+        return f() if f else self.now().timestamp()
+
+    def _boot(self):
+        f = getattr(self.p, "boot_id", None)
+        return (f() or "") if f else ""
+
+    def _sessions(self):
+        f = getattr(self.p, "child_sessions", None)
+        try:
+            return sorted(str(x) for x in f()) if f else []
+        except OSError:
+            return []
+
     def pending(self):
+        """The delayed action, or None.  One that no longer belongs to this
+        boot or to the child's sign-in is removed here (and logged)."""
         p = self._json(PENDING_FILE)
-        if p.get("action") in ACTIONS and isinstance(p.get("at"), (int, float)):
-            return p
-        return None
+        if not p:
+            return None
+        why = ""
+        if p.get("action") not in ACTIONS or not isinstance(p.get("up_at"), (int, float)):
+            why = "not in the expected form (or from before 1.4.3)"
+        else:
+            boot = self._boot()
+            if p.get("boot") and boot and p["boot"] != boot:
+                why = "the PC has restarted since"
+            elif self._uptime() < p.get("up_created", 0) - 5:
+                why = "the PC has restarted since"
+            elif p.get("sessions") and not set(p["sessions"]) & set(self._sessions()):
+                why = "the child has signed out since"
+        if why:
+            self._remove(PENDING_FILE)
+            self._log(f"delayed {p.get('action', 'action')} dropped: {why}")
+            return None
+        return p
+
+    def _pending_left(self, pend):
+        """Seconds until the delayed action (elapsed time, not the clock)."""
+        return pend["up_at"] - self._uptime()
 
     def _log(self, text):
         log = getattr(self.p, "log", None)
@@ -310,6 +384,7 @@ class Engine:
             "schedule": sched,
             "extension": ext.strftime("%H:%M") if ext else "",
             "now": now.strftime("%Y-%m-%d %H:%M"),
+            "clock": now.timestamp(),       # for the parent's clock check (since 1.4.3)
             "limited": st["limited"],
             "allowed": st["allowed"],
             "locked": bool(ls.get("locked")),
@@ -320,9 +395,10 @@ class Engine:
             "pending": None,
         }
         if pend:
-            at = dt.datetime.fromtimestamp(pend["at"])
+            left = max(0, self._pending_left(pend))
+            at = now + dt.timedelta(seconds=left)
             info["pending"] = {"action": pend["action"], "at": when_text(at, now),
-                               "warn": pend.get("warn", 0)}
+                               "in_minutes": math.ceil(left / 60), "warn": pend.get("warn", 0)}
         return info
 
     # parent requests
@@ -363,15 +439,18 @@ class Engine:
         """A warned action.  (Immediate ones are done by the helper directly.)"""
         if action not in ACTIONS or warn not in (5, 15):
             return False, "Unknown action."
-        now = self.now().timestamp()
-        if action == "logout" and not self.p.child_logged_in():
+        logged_in = self.p.child_logged_in()
+        if action == "logout" and not logged_in:
             return True, f"{self.p.child_user()} is not logged in."
-        pend = {"action": action, "at": now + warn * 60, "warn": warn, "sent": [], "created": now}
+        up = self._uptime()
+        pend = {"action": action, "warn": warn, "sent": [], "created": self.now().timestamp(),
+                "boot": self._boot(), "up_created": up, "up_at": up + warn * 60,
+                "sessions": self._sessions() if logged_in else []}
         self._write(PENDING_FILE, pend)
-        self._warn_pending(pend, self.now())
-        at = dt.datetime.fromtimestamp(pend["at"]).strftime("%H:%M")
-        who = "" if self.p.child_logged_in() else "  The child is not logged in now, so no warning was shown."
-        return True, f"{ACTION_NOUNS[action].capitalize()} at {at}, after a {warn}-minute warning.{who}"
+        self._log(f"delayed {action} set: in {warn} minutes, sessions {pend['sessions'] or 'none'}")
+        self._warn_pending(pend)
+        who = "" if logged_in else "  The child is not logged in now, so no warning was shown."
+        return True, f"{ACTION_NOUNS[action].capitalize()} in {warn} minutes, after warnings.{who}"
 
     def cancel_pending(self):
         pend = self.pending()
@@ -379,7 +458,7 @@ class Engine:
         if not pend:
             return True, "Nothing was waiting."
         if pend.get("sent") and self.p.child_logged_in():
-            self.p.notify("Blighter Restrictor", f"The planned {ACTION_NOUNS[pend['action']]} has been cancelled.")
+            self._notify(f"The planned {ACTION_NOUNS[pend['action']]} has been cancelled.")
         return True, f"The planned {ACTION_NOUNS[pend['action']]} was cancelled."
 
     def release(self):
@@ -402,24 +481,28 @@ class Engine:
         t = min(current)
         return None if t in sent else t
 
-    def _warn_pending(self, pend, now):
+    def _notify(self, text):
+        self._log("warning shown: " + text)
+        self.p.notify("Blighter Restrictor", text)
+
+    def _warn_pending(self, pend):
         if not self.p.child_logged_in():
             return
-        remaining = pend["at"] - now.timestamp()
+        remaining = self._pending_left(pend)
         t = self._due_warning(remaining, pend.get("warn", 0), pend.get("sent", []))
         if t is None:
             return
+        # No clock time in the text: the PC's clock may be wrong (the count isn't).
         mins = max(1, math.ceil((remaining - 1) / 60))
-        at = dt.datetime.fromtimestamp(pend["at"]).strftime("%H:%M")
         verb = ACTION_WORDS[pend["action"]]
-        what = (f"This PC will {verb} in {mins} minute{'s' if mins != 1 else ''} (at {at})."
+        what = (f"This PC will {verb} in {mins} minute{'s' if mins != 1 else ''}."
                 if pend["action"] != "logout" else
-                f"Blighter will log you out in {mins} minute{'s' if mins != 1 else ''} (at {at}).")
-        self.p.notify("Blighter Restrictor", what + "  Save your work now.")
+                f"Blighter will log you out in {mins} minute{'s' if mins != 1 else ''}.")
+        self._notify(what + "  Save your work now.")
         pend["sent"] = sorted(set(pend.get("sent", [])) | {p for p in thresholds(pend.get("warn", 0)) if p >= t})
         self._write(PENDING_FILE, pend)
 
-    def _warn_lock(self, ls, key, remaining, sched, unlock_text):
+    def _warn_lock(self, ls, key, lock_at, remaining, sched, unlock_text):
         sent = ls.get("sent", {}).get(key, [])
         t = self._due_warning(remaining, sched["warn"], sent)
         if t is None:
@@ -428,11 +511,12 @@ class Engine:
         at = (self.now() + dt.timedelta(seconds=remaining)).strftime("%H:%M")
         then = "the PC will shut down" if sched["at_lock"] == "shutdown" else "you will be logged out"
         again = f"  You can log in again at {unlock_text}." if unlock_text else ""
-        self.p.notify("Blighter Restrictor",
-                      f"Login time ends in {mins} minute{'s' if mins != 1 else ''} (at {at}).  "
-                      f"Save your work - {then}.{again}")
+        self._notify(f"Login time ends in {mins} minute{'s' if mins != 1 else ''} (at {at}).  "
+                     f"Save your work - {then}.{again}")
         ls["sent"] = {key: sorted(set(sent) | {p for p in thresholds(sched["warn"]) if p >= t})}
-        ls["announced"] = self.now().timestamp() + remaining
+        # The lock moment itself - NOT "now + remaining" after the warning,
+        # which is seconds later on Windows (showing the box takes time).
+        ls["announced"] = lock_at.timestamp()
 
     # the minute check
     def tick(self, max_seconds=58):
@@ -467,7 +551,7 @@ class Engine:
         if enforce and not st["allowed"]:
             grace = ls.get("grace_until")
             ann = ls.get("announced")
-            announced = bool(ann) and ts - 3600 <= ann <= ts + 1
+            announced = bool(ann) and ts - 3600 <= ann <= ts + ANNOUNCE_SLACK
             if not ls["locked"] and logged_in and sched["warn"] and not grace and not announced:
                 # Lock time arrived without the warnings (just applied, or the PC was asleep).
                 grace = ts + sched["warn"] * 60
@@ -507,7 +591,7 @@ class Engine:
                 remaining = (st["next_lock"] - now).total_seconds()
                 key = st["next_lock"].strftime("%Y-%m-%d %H:%M")
                 after = state_at(sched, st["next_lock"] + dt.timedelta(seconds=1), None)
-                self._warn_lock(ls, key, remaining, sched, when_text(after["next_unlock"], now))
+                self._warn_lock(ls, key, st["next_lock"], remaining, sched, when_text(after["next_unlock"], now))
                 due.append(remaining)
                 due += [remaining - t for t in thresholds(sched["warn"]) if remaining - t > 0]
         if json.dumps(ls, sort_keys=True) != before:      # only when something changed
@@ -515,7 +599,7 @@ class Engine:
 
         pend = self.pending()
         if pend:
-            remaining = pend["at"] - ts
+            remaining = self._pending_left(pend)
             if remaining <= 0:
                 self._remove(PENDING_FILE)
                 self._log(f"delayed {pend['action']} now")
@@ -526,7 +610,7 @@ class Engine:
                     self.p.power(pend["action"])
                     return None
             else:
-                self._warn_pending(pend, now)
+                self._warn_pending(pend)
                 due.append(remaining)
                 due += [remaining - t for t in thresholds(pend.get("warn", 0)) if remaining - t > 0]
         due = [d for d in due if d > 0]

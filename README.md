@@ -5,7 +5,7 @@ component (Ubuntu or Windows PCs), day-to-day use, limits, and how to
 build the packages (Linux and Windows).
 -->
 
-# Blighter Restrictor 1.4.2
+# Blighter Restrictor 1.4.3
 
 Monitor and restrict your children's web access on their Linux or
 Windows 10/11 PCs.
@@ -140,10 +140,10 @@ will be done if there is sufficient interest.
 
 ## 1. Install the parent app (first)
 
-**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.2_all.deb`, then start
+**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.3_all.deb`, then start
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor`).
 
-**Windows:** run `BlighterRestrictor-Setup-1.4.2.exe` (see "Building for
+**Windows:** run `BlighterRestrictor-Setup-1.4.3.exe` (see "Building for
 Windows" below). It isn't signed, so Windows SmartScreen shows a warning:
 click *More info → Run anyway*.
 
@@ -156,7 +156,7 @@ should ideally **not** be an administrator. The builds targeted Debian
 style Linux and have been tested on Ubuntu 26.04
 
 ```bash
-sudo apt install ./blighter-child_1.4.2_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.3_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 
@@ -201,7 +201,7 @@ administrator account** on the child's PC, not the child's account.
 
 1. Install the parent app on your own PC first (section 1). The installer's
    first page asks you to confirm this.
-2. Copy `BlighterChild-Setup-1.4.2.exe` to the child's PC.
+2. Copy `BlighterChild-Setup-1.4.3.exe` to the child's PC.
 3. Double-click the setup exe and follow the directions.
 4. It may take a while on some steps, do not give up unless sure it's failed.
 5. Pick the child's account from the list, then
@@ -422,16 +422,25 @@ Notes for Windows:
     `sudo blighter-apply open local` on Ubuntu) the tab says so.
   * **Login times** (since 1.4.0) - up to two allowed periods for each day.
     Outside them the child's account is locked (no new logins); a child who
-    is logged in gets warnings (15 and 5 minutes, 5 only, or none) and is
-    then logged out, or the PC shuts down. **Extra time** allows logging in
+    is logged in gets warnings (at 15, 5 and 1 minutes, at 5 and 1, or
+    none) and is then logged out, or the PC shuts down. Times are typed as
+    HH:MM, any minute (since 1.4.3): `9:05` becomes 09:05, 00:00 is the
+    start of a day and 24:00 its end, and a bad time is marked red and
+    can't be applied. Login times follow the child PC's own clock, so the
+    tab warns if that clock differs from the parent PC's by more than 2
+    minutes (since 1.4.3). **Extra time** allows logging in
     until a chosen time today and ends by itself. The PC enforces it on its
     own, so it works with the parent app closed. Only the child's account
     is locked, and the PC refuses login times if that account is an
     administrator. Ubuntu shows "Your account has expired" at a locked
     login; Windows shows that the account has time restrictions.
   * **Log child out**, **Restart PC**, **Shut down PC** - each asks first,
-    then happens straight away, or after a warning on the child's screen at
-    5 minutes, or at 15 and 5 minutes. A waiting one can be cancelled.
+    then happens straight away, or after warnings on the child's screen at
+    5 and 1 minutes, or at 15, 5 and 1 minutes. A waiting one can be
+    cancelled. Since 1.4.3 the wait counts elapsed time on the PC, so
+    correcting its clock doesn't make it early or late, and it is dropped
+    if the PC restarts (or loses power) or the child signs out first. A
+    shutdown or restart set while the child isn't signed in still happens.
     Logging out does not stop the child logging back in unless login times
     lock the account.
   * Every child PC needs Blighter child 1.4.0 for this tab.

@@ -47,7 +47,9 @@
 #                       replying (so the parent app gets the answer)
 #   action logout|restart|shutdown 0|5|15
 #                       the same, straight away (0) or after a warning on the
-#                       child's screen at 5 minutes, or at 15 and 5 minutes
+#                       child's screen at 5 and 1 minutes, or at 15, 5 and 1
+#                       minutes (1 minute since 1.4.3); it counts elapsed
+#                       time and ends with a restart or the child signing out
 #                       (since 1.4.0).  "action cancel" cancels a waiting one
 #   login-set           read the login times JSON on stdin (see lockout.py)
 #                       and put it in force
@@ -101,7 +103,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Ubuntu he
 import logtail  # noqa: E402  (incremental log reading, same file as the Ubuntu helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Ubuntu helper)
 
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 PLATFORM = "windows"
 SERVICE = "squidsrv"            # service name used by Diladele's installer
 CHILD_CONF = os.path.join(HERE, "child.conf")
@@ -649,6 +651,7 @@ def cmd_control(state, local):
 # every edition has (quser.exe and msg.exe are missing on Windows Home).
 WTS_USER_NAME = 5
 WTS_DOMAIN_NAME = 7
+WTS_SESSION_INFO_CLASS = 24      # WTSSessionInfo -> WTSINFOW (for the logon time)
 
 
 def _sessions():
@@ -684,6 +687,35 @@ def _sessions():
     finally:
         wts.WTSFreeMemory(ptr)
     return found
+
+
+def _logon_time(session_id):
+    """When a session was signed in to (Windows' own number for it), or "".
+    With the session id it identifies one sign-in: ids are reused, times aren't."""
+    from ctypes import wintypes
+
+    class WTSINFOW(ctypes.Structure):
+        _fields_ = [("State", ctypes.c_int), ("SessionId", wintypes.DWORD),
+                    ("IncomingBytes", wintypes.DWORD), ("OutgoingBytes", wintypes.DWORD),
+                    ("IncomingFrames", wintypes.DWORD), ("OutgoingFrames", wintypes.DWORD),
+                    ("IncomingCompressedBytes", wintypes.DWORD), ("OutgoingCompressedBytes", wintypes.DWORD),
+                    ("WinStationName", ctypes.c_wchar * 32), ("Domain", ctypes.c_wchar * 17),
+                    ("UserName", ctypes.c_wchar * 21),
+                    ("ConnectTime", ctypes.c_longlong), ("DisconnectTime", ctypes.c_longlong),
+                    ("LastInputTime", ctypes.c_longlong), ("LogonTime", ctypes.c_longlong),
+                    ("CurrentTime", ctypes.c_longlong)]
+
+    wts = ctypes.windll.wtsapi32
+    buf, size = ctypes.c_void_p(), wintypes.DWORD()
+    if not wts.WTSQuerySessionInformationW(None, session_id, WTS_SESSION_INFO_CLASS, ctypes.byref(buf),
+                                           ctypes.byref(size)):
+        return ""
+    try:
+        if size.value < ctypes.sizeof(WTSINFOW):
+            return ""
+        return str(ctypes.cast(buf, ctypes.POINTER(WTSINFOW)).contents.LogonTime)
+    finally:
+        wts.WTSFreeMemory(buf)
 
 
 def _account_sid(name):
@@ -899,6 +931,24 @@ class WindowsPC:
         failed = [i for i in ids if not ctypes.windll.wtsapi32.WTSLogoffSession(None, i, False)]
         return not failed, ("" if not failed else f"Windows error {ctypes.GetLastError()}")
 
+    # for delayed actions (since 1.4.3): elapsed time, this boot, the child's sign-ins
+    def uptime(self):
+        k = ctypes.windll.kernel32
+        k.GetTickCount64.restype = ctypes.c_ulonglong
+        return k.GetTickCount64() / 1000.0     # since start, counting sleep; clock changes don't matter
+
+    def boot_id(self):
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager"
+                                r"\Memory Management\PrefetchParameters") as k:
+                return str(winreg.QueryValueEx(k, "BootId")[0])
+        except OSError:
+            return ""                          # then only the uptime counter shows a restart
+
+    def child_sessions(self):
+        return [f"{sid}@{_logon_time(sid)}" for sid, _ in _child_sessions()]
+
     def power(self, action):
         code, text = run(["shutdown.exe", "/s" if action == "shutdown" else "/r", "/t", "5", "/d", "p:0:0",
                           "/c", "Blighter Restrictor: login time is over" if action == "shutdown"
@@ -911,6 +961,8 @@ class WindowsPC:
         import base64
         sessions = _child_sessions()
         if not sessions or not os.path.exists(WARNING_PY) or not os.path.exists(PYTHONW):
+            self.log("warning not shown: " + ("the child is not signed in" if not sessions
+                                              else "blighter-warning.py or pythonw.exe is missing"))
             return
         enc = base64.b64encode(text.encode("utf-8")).decode("ascii")
         ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell",
@@ -944,6 +996,8 @@ class WindowsPC:
                               "-File", script], timeout=60)
         if code != 0:
             self.log("warning not shown: " + out_text[-300:])
+        else:
+            self.log("warning box started for " + ", ".join(f"{acc} (session {sid})" for sid, acc in sorted(set(sessions))))
 
     def bypassed(self):
         return is_bypassed()
