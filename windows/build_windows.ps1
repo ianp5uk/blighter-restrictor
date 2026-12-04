@@ -31,8 +31,9 @@ if (-not (Test-Path .venv-win)) {
 $py = ".\.venv-win\Scripts\python.exe"
 & $py -m pip install --upgrade pip
 if ($LASTEXITCODE) { throw "pip failed" }
-# cryptography 50+ links python3t.dll, which PyInstaller does not bundle - stay below 50.
-& $py -m pip install "PySide6-Essentials>=6.6" "paramiko>=3.4" "cryptography>=44,<50" "keyring>=24" "pyinstaller>=6.5"
+# cryptography 50+ and bcrypt 5.1+ (abi3t wheels) link python3t.dll, which PyInstaller
+# does not bundle ("DLL load failed while importing _bcrypt") - stay below those.
+& $py -m pip install "PySide6-Essentials>=6.6" "paramiko>=3.4" "cryptography>=44,<50" "bcrypt>=4,<5.1" "keyring>=24" "pyinstaller>=6.5"
 if ($LASTEXITCODE) { throw "pip install failed" }
 & $py -m pip list
 
