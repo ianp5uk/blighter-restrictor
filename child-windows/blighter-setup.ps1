@@ -107,7 +107,7 @@ $ErrorActionPreference = "Stop"
 # Progress bars are hidden (they flash on and off and look like a fault);
 # slow steps print their own "still working" lines instead.
 $ProgressPreference    = "SilentlyContinue"
-$Version   = "1.4.3"
+$Version   = "1.4.4"
 $Admin     = "blighter"
 $Dest      = Join-Path $env:ProgramData "BlighterChild"
 $Src       = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -686,7 +686,7 @@ elseif ($homeAllowed -eq "yes") { Warn "This PC is not on a private home network
 CHILD_USER="$Child"
 CHILD_SID="$childSid"
 # yes = Discord allowed: its web addresses through Squid and outgoing
-# UDP 50000-65535 for voice/video calls.  Changed by the parent app's
+# UDP 1541-1544, 19294-19344 and 50000-65535 for voice/video calls.  Changed by the parent app's
 # "Allow Discord" switch (Filters tab).
 ALLOW_VOICE_UDP="$voice"
 # Home network access (printers, NAS...): yes/no, the subnet(s), and the

@@ -5,7 +5,7 @@ component (Ubuntu or Windows PCs), day-to-day use, limits, and how to
 build the packages (Linux and Windows).
 -->
 
-# Blighter Restrictor 1.4.3
+# Blighter Restrictor 1.4.4
 
 Monitor and restrict your children's web access on their Linux or
 Windows 10/11 PCs.
@@ -98,7 +98,7 @@ will be done if there is sufficient interest.
     servers, voice chat and so on. Games that need a blocked site to start
     still fail.
   * *Block all, allow some*: only ports 1-1023 (except 80 and 443) may go out
-    directly, plus UDP 50000-65535 while *Allow Discord* is on. The Store,
+    directly, plus UDP 1541-1544, 19294-19344 and 50000-65535 while *Allow Discord* is on. The Store,
     Steam and most games are blocked unless they use the proxy and their
     domains are on the Allow list.
   * *Block all* (Controls tab): only DNS, and the home network as its switch
@@ -125,9 +125,9 @@ will be done if there is sufficient interest.
 * **Discord** has its own per-child switch, *Allow Discord* (Filters tab). It
   covers Discord's web addresses (including its voice servers,
   `*.discord.media`, on any port) and, for voice and video calls, outgoing
-  UDP 50000-65535. It wins over both lists. Note: while Discord is allowed,
-  that UDP range is open to **any** program, so a child who is an
-  administrator could run a VPN on a port in that range. For tight control,
+  UDP 1541-1544, 19294-19344 and 50000-65535. It wins over both lists. Note: while Discord is allowed,
+  those UDP ranges are open to **any** program, so a child who is an
+  administrator could run a VPN on a port in those ranges. For tight control,
   make the child a standard user, or switch Discord off.
 * **Opera downloads are blocked** by default (*Block Opera downloads*, Filters
   tab). Opera has a free built-in VPN that can't be switched off, so Squid
@@ -140,10 +140,10 @@ will be done if there is sufficient interest.
 
 ## 1. Install the parent app (first)
 
-**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.3_all.deb`, then start
+**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.4_all.deb`, then start
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor`).
 
-**Windows:** run `BlighterRestrictor-Setup-1.4.3.exe` (see "Building for
+**Windows:** run `BlighterRestrictor-Setup-1.4.4.exe` (see "Building for
 Windows" below). It isn't signed, so Windows SmartScreen shows a warning:
 click *More info → Run anyway*.
 
@@ -156,7 +156,7 @@ should ideally **not** be an administrator. The builds targeted Debian
 style Linux and have been tested on Ubuntu 26.04
 
 ```bash
-sudo apt install ./blighter-child_1.4.3_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.4_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 
@@ -201,7 +201,7 @@ administrator account** on the child's PC, not the child's account.
 
 1. Install the parent app on your own PC first (section 1). The installer's
    first page asks you to confirm this.
-2. Copy `BlighterChild-Setup-1.4.3.exe` to the child's PC.
+2. Copy `BlighterChild-Setup-1.4.4.exe` to the child's PC.
 3. Double-click the setup exe and follow the directions.
 4. It may take a while on some steps, do not give up unless sure it's failed.
 5. Pick the child's account from the list, then
@@ -238,7 +238,7 @@ Setup then:
 * sets up the **whole-PC firewall**. Outgoing traffic is blocked by
   default. Only Squid, Windows' own services (DNS, DHCP, time, Windows
   Update, Defender, network check, Microsoft account sign-in, Edge updates),
-  ping, UDP 50000-65535 (Discord voice), the home network (printers,
+  ping, UDP 1541-1544, 19294-19344 and 50000-65535 (Discord voice), the home network (printers,
   NAS...) and, under Filtered, the mode's direct ports (see *No bypass by
   changing proxy settings* above) can go out. All other "allow
   outgoing" rules (Store apps, Xbox, games) are switched off, and their names

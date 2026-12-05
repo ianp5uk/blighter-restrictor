@@ -17,7 +17,7 @@
 #     (80/443) always has to go through Squid, whichever program sends it.
 #   * Allowed out: squid.exe (the filter itself), Windows' own services
 #     (DNS, DHCP, time, Windows Update, Defender, network status check),
-#     ping, and - unless switched off - UDP 50000-65535 (Discord voice/video;
+#     ping, and - unless switched off - UDP 1541-1544, 19294-19344 and 50000-65535 (Discord voice/video;
 #     always on under the parent app's Open all, never under Block all)
 #     and the home network (HOME_NETS in child.conf: printers, NAS drives...;
 #     Blighter controls internet access only).
@@ -60,7 +60,7 @@
 #   on        switch Blighter back on after "off" (the parent app's Controls
 #             tab, or either local .cmd, does this too)
 #   disable   undo everything this script did (used by blighter-setup.ps1 -Remove)
-#   options   add, change or remove the Discord voice rule (UDP 50000-65535)
+#   options   add, change or remove the Discord voice rule (UDP 1541-1544, 19294-19344 and 50000-65535)
 #             and the home network rule to match child.conf, and set the
 #             outgoing default for the Controls tab (Allow under Open all,
 #             Block otherwise) (run by blighter-apply.py when the parent app's
@@ -163,7 +163,10 @@ function Get-WantedRules([bool]$voice) {
         @{ Name = "BR-Ping4";        Display = "Blighter: ping";                        Protocol = "ICMPv4" }
     )
     if ($voice) {
-        $rules += @{ Name = "BR-Voice"; Display = "Blighter: Discord voice/video (UDP 50000-65535)"; Protocol = "UDP"; RemotePort = "50000-65535" }
+        # Discord's voice/video ports.  Since 1.4.4 also 1541-1544 and 19294-19344,
+        # which Discord moved to (voice failed under "Block all, allow some" without them).
+        $VoicePorts = @("1541-1544", "19294-19344", "50000-65535")
+        $rules += @{ Name = "BR-Voice"; Display = "Blighter: Discord voice/video (UDP 1541-1544, 19294-19344, 50000-65535)"; Protocol = "UDP"; RemotePort = $VoicePorts }
     }
     # Direct (non-web) traffic under Filtered, by the Filters tab's mode
     # (since 1.4.1).  Web ports 80 and 443 are never included: web traffic

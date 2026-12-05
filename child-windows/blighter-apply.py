@@ -103,7 +103,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Ubuntu he
 import logtail  # noqa: E402  (incremental log reading, same file as the Ubuntu helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Ubuntu helper)
 
-VERSION = "1.4.3"
+VERSION = "1.4.4"
 PLATFORM = "windows"
 SERVICE = "squidsrv"            # service name used by Diladele's installer
 CHILD_CONF = os.path.join(HERE, "child.conf")
@@ -202,7 +202,7 @@ def write(path, text):
 
 
 # ---- Per-child switches, stored in child.conf -----------------------------------
-#   ALLOW_VOICE_UDP   yes/no   Discord allowed (Squid rules + UDP 50000-65535)
+#   ALLOW_VOICE_UDP   yes/no   Discord allowed (Squid rules + UDP 1541-1544, 19294-19344 and 50000-65535)
 #   HOME_NET_ALLOWED  yes/no   home network access (firewall + Squid)
 #   HOME_NETS         "192.168.18.0/24 ..."   the home network's subnet(s)
 #   HOME_NET_NAME     the network's name when it was recorded (for display)
@@ -233,7 +233,7 @@ def save_conf(values):
 
 def discord_allowed():
     """Discord allowed?  One setting covers the Squid rules AND the firewall's
-    UDP 50000-65535 opening for voice/video."""
+    UDP 1541-1544, 19294-19344 and 50000-65535 opening for voice/video."""
     return conf_value("ALLOW_VOICE_UDP", "yes") != "no"
 
 

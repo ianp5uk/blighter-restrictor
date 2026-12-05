@@ -13,7 +13,7 @@
 #   through the lists, whatever the port.)
 # Both lists are always kept, so switching mode never loses either one.
 # "Allow Discord" is a separate per-child switch (Discord's web addresses and,
-# for voice/video calls, UDP 50000-65535 in the PC's firewall).  It wins
+# for voice/video calls, UDP 1541-1544, 19294-19344 and 50000-65535 in the PC's firewall).  It wins
 # over both lists, and is applied with them by "Apply to PC".  Discord
 # lines typed into a list are pointed out, as they have no effect.
 # "Allow home network access" (with the home network's subnet(s)) lets the

@@ -335,7 +335,7 @@ cat > "$CONF" <<EOF
 # Blighter Restrictor - which account on this PC is filtered.
 CHILD_USER="$CHILD"
 # yes = Discord allowed: its web addresses through Squid and outgoing
-# UDP 50000-65535 for voice/video calls.  Changed by the parent app's
+# UDP 1541-1544, 19294-19344 and 50000-65535 for voice/video calls.  Changed by the parent app's
 # "Allow Discord" switch (Filters tab).
 ALLOW_VOICE_UDP="$VOICE"
 # Home network access (printers, NAS...): yes/no, the subnet(s), and the
