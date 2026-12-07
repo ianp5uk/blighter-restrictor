@@ -20,6 +20,7 @@
 ## Future Releases down the road
 
 - Save last 24 hours of activity logs on parent for display offline and add save to file capability.
+  When viewing in parent app offline, use same blue colour font as viewing filters offline.
 - Consider pushing updates from parent app, i.e., once there is a running ssh server on the child.
 - Offline setting of lockout schedules. Picked up when child comes online.
 - Offline setting of filters.
