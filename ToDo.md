@@ -4,6 +4,9 @@
 
 ### Bugs
 
+- The date/time on the left hand side of the activity list is not readable as too long for the space allocated. Either the grid needs to be re-sizeable,
+  the preference or more space allocated to the "Time" headed column.
+
 ### Minor Improvements
 
 ### Commercial / Marketing Work
@@ -16,6 +19,7 @@
 
 ## Future Releases down the road
 
+- Save last 24 hours of activity logs on parent for display offline and add save to file capability.
 - Consider pushing updates from parent app, i.e., once there is a running ssh server on the child.
 - Offline setting of lockout schedules. Picked up when child comes online.
 - Offline setting of filters.
