@@ -7,13 +7,11 @@ build the packages (Linux and Windows).
 
 # Blighter Restrictor 1.4.5
 
-Monitor and restrict your children's web access on their Linux or
-Windows 10/11 PCs.
-The parent app (Linux or Windows) logs in to each PC over the home network to
-change the rules and read the activity log. You can block everything and allow a
-few web sites or the oposite, allow all and block a few. You can lift the
-restrictions (Open all) or block everything (Block all) with one click, and log
-the child out or shut their PC down. 
+## WHat is it?
+Monitor and restrict your children's web access on their Linux or Windows 10/11 PCs.
+The parent app (Linux or Windows) connects to each child's PC over the home network to
+apply rules (filters) to determine what your child can access. You can see which websites
+they visit and you can schedule access times or log them out and shutdown their PC.
 
 ![Blighter Restrictor Image](blighter-restrictor.png "Blighter Restrictor")
 
@@ -28,10 +26,16 @@ very welcome and help pay for new features and fixes:
 ## IMPORTANT
 
 This application is supplied free of charge for now and you use it at your own risk. It has
-been subject to automated testing and I am personally using it. That said please
+been subject to automated testing and I am using it. That said please
 ensure you have backups of any critical information on your device. You should have
 this regardless. It is designed to operate on closed networks such as behind a home
 router, as such, for convenience, it uses only password security, no MFA etc.
+
+SECURITY
+- It is designed to sit on a home network secured behind a home router.
+- Ideally your child does not have an admin account on their PC
+- It assumes an average child. If you have a genius they will get round the restrictions but if they're
+  bright and highly motivated you probably don't need this!
 
 ## Problems, feedback & suggestions
 
@@ -40,36 +44,37 @@ suggestions and give feedback. You can report them here:
 
 * [Problems, feedback & suggestions](https://github.com/ianp5uk/blighter-restrictor/issues)
 
-# Installation
+# Simple Installation
 
 #### ** You need to allocate an hour+ to set this up. **
 
-More details further down.
+This is the simplest way to install. You can do it remotely via CLI, if you're wondering
+what a CLI is, don't worry just do it the simple way.
 
-You can install onto the child's PC. It needs an
-x86 or x64 Intel or AMD processor. It has not been run or tested on ARM processors.
-It might just work on ARM, I have no idea. It has not been tested on tablets.
+The app has 2 parts; a child app (server) and a parent app (client / interface).
+You install the parent app first on your PC and the child component next on their PC.
+There are apps for both Winwdows (10/11) & Linux (Debian package). You can work cross
+platform. I.e., Linux parent - Windows child and vice versa.
 
-You do **not** need to change any router settings, reserve addresses or fix MAC
-addresses. Setup on the child's PC shows its address once; you type it into the
-parent app. If the router later gives the child's PC a different address, the
-parent app finds it again by itself: it recognises the PC by its SSH identity
-(host key), not by its address or MAC address, and only looks on your home
-network.
+## Windows Install
+On your machine:
+- Download the parent app you need from https://software.sumtrol.uk/blighter-restrictor/
+- Install parent part simply click the Setup exe file.
 
-The overall process is: **first** install the parent app on your own PC (section
-1), **then** install the child component on each child's PC while logged on with
-Admin / root rights (section 2), then add the child in the parent app with the
-address the child setup showed (section 3). It expects both PCs to be on a home
-network and able to communicate freely. Privacy & security
-was not designed for public networks as this would make it a pain on home networks
-secured behind the router's firewall. If your child has Admin rights on their PC,
-it is possible they could subvert the restrictions, if they are either highly motivated
-or IT smart. If both you're in for a cat and mouse game!
+On the child's machine:
+- If they have an account / login on their PC check if it is has admin rights. If it does
+  be aware that means they can switch the app off or remove it. If they are not clued up,
+  and do it badly this "might" cause problems with the PC.
 
-**You will get warnings on Windows during install because this software is not yet
-certified.** This requires paying people and having a certificate of origin. This
-will be done if there is sufficient interest.
+  READ TO THE END!!!!
+- I advise downgrading them to an account without admin rights. If you don't know how, ask your friendly AI assuming
+  they haven't taken over the world and enslaved us yet (Just joking Claude)! 
+- **You MUST create or have your own admin account before doing this, otherwise you may lose admin control and
+  recovery will be painful.**
+
+- Signed into your admin account, run the child setup exe file. It will ask some questions such as the 
+  name of the account (your child's) that you want to restrict.
+- It takes a while to install, that's normal, could take 5 mins or more depending on the machine.
 
 ## How it works
 

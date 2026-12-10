@@ -4,9 +4,6 @@
 
 ### Bugs
 
-- The date/time on the left hand side of the activity list is not readable as too long for the space allocated. Either the grid needs to be re-sizeable,
-  the preference or more space allocated to the "Time" headed column.
-
 ### Minor Improvements
 
 ### Commercial / Marketing Work
