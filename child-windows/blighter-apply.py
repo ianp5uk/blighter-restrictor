@@ -103,7 +103,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Ubuntu he
 import logtail  # noqa: E402  (incremental log reading, same file as the Ubuntu helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Ubuntu helper)
 
-VERSION = "1.4.4"
+VERSION = "1.4.5"
 PLATFORM = "windows"
 SERVICE = "squidsrv"            # service name used by Diladele's installer
 CHILD_CONF = os.path.join(HERE, "child.conf")

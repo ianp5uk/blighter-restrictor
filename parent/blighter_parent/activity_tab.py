@@ -13,6 +13,8 @@
 # history" fetches more and adds it without duplicates.
 # Right-click a row to add the site (or its parent domain) to the allow or
 # block list in the Filters tab.
+# Columns can be dragged wider or narrower; they start wide enough for their
+# contents (the date/time in full) and the Site column fills the rest.
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -26,11 +28,11 @@
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QMenu, QPushButton, QSpinBox,
-                               QTableView, QTabWidget, QVBoxLayout, QWidget)
+                               QStyle, QTableView, QTabWidget, QVBoxLayout, QWidget)
 
 from . import accesslog
 from .collector import DEFAULT_LINES, POLL_SECONDS
@@ -44,6 +46,15 @@ COLOURS = {"Blocked": QColor("#c0392b"), "Error": QColor("#7f8c8d")}
 
 def _fmt_time(ts):
     return datetime.fromtimestamp(ts).strftime("%a %d %b %H:%M:%S")
+
+
+def _time_samples():
+    """Every day/month name combination, so the time column fits the widest one."""
+    return [datetime(2026, m, d, 23, 59, 59).strftime("%a %d %b %H:%M:%S")
+            for m in range(1, 13) for d in range(22, 29)]
+
+
+TIME = "<time>"  # placeholder in a column's samples: use _time_samples()
 
 
 class _Model(QAbstractTableModel):
@@ -143,8 +154,12 @@ class ActivityTab(QWidget):
              lambda s: s.first, lambda s: s.last])
 
         self.views = QTabWidget()
-        self.req_view = self._make_view(self.req_model, 2)
-        self.sum_view = self._make_view(self.sum_model, 0)
+        self.req_view = self._make_view(self.req_model, 2,
+                                        [[TIME], ["Blocked", "Allowed", "Error"], [],
+                                         ["CONNECT"], ["000"], ["999.9 MB"]])
+        self.sum_view = self._make_view(self.sum_model, 0,
+                                        [[], ["999999"], ["999999"], ["999.9 MB"],
+                                         [TIME], [TIME]])
         self.views.addTab(self.req_view, "Requests")
         self.views.addTab(self.sum_view, "Summary by site")
 
@@ -159,18 +174,45 @@ class ActivityTab(QWidget):
             w.connect(self._apply_filters)
         self.collector.updated.connect(self._collected)
 
-    def _make_view(self, model, host_col):
+    def _make_view(self, model, host_col, samples):
+        """Table with drag-resizable columns.  Each column starts wide enough
+        for its header and its widest sample text in the current font; the
+        Site column (host_col) takes whatever space is left."""
         v = QTableView()
         v.setModel(model)
         v.setSortingEnabled(True)
         v.setSelectionBehavior(QTableView.SelectRows)
         v.setAlternatingRowColors(True)
         v.verticalHeader().hide()
-        v.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        v.horizontalHeader().setSectionResizeMode(host_col, QHeaderView.Stretch)
+        hdr = v.horizontalHeader()
+        hdr.setSectionResizeMode(QHeaderView.Interactive)
+        hdr.setSectionResizeMode(host_col, QHeaderView.Stretch)
+        v.col_samples = (host_col, samples)
+        self._fit_columns(v)
         v.setContextMenuPolicy(Qt.CustomContextMenu)
         v.customContextMenuRequested.connect(lambda pos, view=v: self._menu(view, pos))
         return v
+
+    def _fit_columns(self, v):
+        """Set each column's starting width from the current font."""
+        host_col, samples = v.col_samples
+        hdr = v.horizontalHeader()
+        body, head = v.fontMetrics(), hdr.fontMetrics()
+        pad = 2 * v.style().pixelMetric(QStyle.PM_HeaderMargin) + 24  # margins + sort arrow
+        for col, texts in enumerate(samples):
+            if col == host_col:
+                continue
+            texts = _time_samples() if texts == [TIME] else texts
+            width = max([head.horizontalAdvance(v.model().headers[col])]
+                        + [body.horizontalAdvance(t) for t in texts])
+            hdr.resizeSection(col, width + pad)
+
+    def changeEvent(self, event):
+        # Text size changed (View menu): refit, or the dates would be cut off again.
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange:
+            for v in (self.req_view, self.sum_view):
+                self._fit_columns(v)
 
     # ---- data ---------------------------------------------------------------------
     def set_child(self, child):

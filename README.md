@@ -5,7 +5,7 @@ component (Ubuntu or Windows PCs), day-to-day use, limits, and how to
 build the packages (Linux and Windows).
 -->
 
-# Blighter Restrictor 1.4.4
+# Blighter Restrictor 1.4.5
 
 Monitor and restrict your children's web access on their Linux or
 Windows 10/11 PCs.
@@ -140,10 +140,10 @@ will be done if there is sufficient interest.
 
 ## 1. Install the parent app (first)
 
-**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.4_all.deb`, then start
+**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.5_all.deb`, then start
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor`).
 
-**Windows:** run `BlighterRestrictor-Setup-1.4.4.exe` (see "Building for
+**Windows:** run `BlighterRestrictor-Setup-1.4.5.exe` (see "Building for
 Windows" below). It isn't signed, so Windows SmartScreen shows a warning:
 click *More info → Run anyway*.
 
@@ -156,7 +156,7 @@ should ideally **not** be an administrator. The builds targeted Debian
 style Linux and have been tested on Ubuntu 26.04
 
 ```bash
-sudo apt install ./blighter-child_1.4.4_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.5_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 
@@ -201,7 +201,7 @@ administrator account** on the child's PC, not the child's account.
 
 1. Install the parent app on your own PC first (section 1). The installer's
    first page asks you to confirm this.
-2. Copy `BlighterChild-Setup-1.4.4.exe` to the child's PC.
+2. Copy `BlighterChild-Setup-1.4.5.exe` to the child's PC.
 3. Double-click the setup exe and follow the directions.
 4. It may take a while on some steps, do not give up unless sure it's failed.
 5. Pick the child's account from the list, then

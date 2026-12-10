@@ -89,7 +89,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Windows h
 import logtail  # noqa: E402  (incremental log reading, same file as the Windows helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Windows helper)
 
-VERSION = "1.4.4"
+VERSION = "1.4.5"
 BASE = "/etc/squid/blighter"
 MODE_FILE = os.path.join(BASE, "mode")
 ALLOW_FILE = os.path.join(BASE, "allow.list")
