@@ -47,8 +47,25 @@
 #     applied, or the PC was asleep) the warnings start then
 #   * an unreadable schedule means "no limit", never "locked"
 #   * login times follow the PC's clock (they have to); the parent app
-#     compares the PC's clock with its own ("clock" in describe()) and warns
-#     if they differ by more than 2 minutes
+#     compares the PC's local time with its own ("clock" and "time" in
+#     describe()) and warns if they differ by more than 2 minutes, if the
+#     time zones differ, or if automatic time setting is off
+#
+# The PC's clock (since 1.4.6, Engine.clock_check, run by every tick):
+#   at start (every minute for the first 10 minutes, until a sync works -
+#   the network is often not up yet) and then hourly:
+#   * "Keep child system clock aligned" off (no clock.json): if the PC sets
+#     its time automatically, ask it to sync now.  No setting is changed.
+#   * on (clock.json {"align": true, "tz", "tz_win", "saved"}, written when
+#     the parent ticks it): switch automatic time setting on and put the
+#     parent's time zone back if either was changed, then sync.  "saved" is
+#     the PC's own automatic/manual setting from before the tick; unticking
+#     puts exactly that back (manual stays manual, automatic stays
+#     automatic) and deletes clock.json.  The time and time zone stay as
+#     corrected.
+#   The parent app may also set the clock to its own (clock_set) when it
+#   finds it more than 2 minutes out while the box is ticked - that works
+#   without the internet.  The last result is in clockrun.json and the log.
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -78,6 +95,10 @@ SCHEDULE_FILE = "schedule.json"
 EXTENSION_FILE = "extension.json"
 PENDING_FILE = "pending.json"
 LOCKSTATE_FILE = "lockstate.json"
+CLOCK_FILE = "clock.json"     # the parent's "keep the clock aligned" setting (since 1.4.6)
+CLOCKRUN_FILE = "clockrun.json"  # when the clock was last checked, and how it went
+CLOCK_BOOT_WINDOW = 600       # seconds after start: retry the sync every minute until it works
+CLOCK_EVERY = 3600            # seconds: then hourly
 ANNOUNCE_SLACK = 60           # seconds: a lock moment within this of "announced" was warned for
 
 
@@ -253,6 +274,18 @@ def parse_extension(text, now):
     return until if until > now else None
 
 
+def _zone_ok(name, allow_empty=False):
+    """A time zone name as sent by the parent: "Europe/London", "GMT Standard Time"."""
+    if not name:
+        return allow_empty
+    return len(name) <= 64 and all(c.isalnum() or c in " /_+-.()" for c in name)
+
+
+def _auto_word(saved):
+    a = (saved or {}).get("auto")
+    return "automatic" if a else ("manual" if a is False else "as it was")
+
+
 # ---- the PC side -------------------------------------------------------------------
 class Engine:
     """Enforces the schedule and delayed actions on the PC.
@@ -274,6 +307,15 @@ class Engine:
       boot_id()                  text that changes at every start ("" if unknown)
       child_sessions()           ids of the child's current sign-ins (each new
                                  sign-in gets a new id; locking the screen doesn't)
+    and, for the clock (since 1.4.6; without them clock_check does nothing):
+      time_info()                {"tz": zone name, "auto": True/False/None}
+      auto_state()               the automatic/manual setting, to put back later (a dict)
+      set_auto_on()              (ok, message) switch automatic time setting on
+      restore_auto(saved)        (ok, message) put back what auto_state() returned
+      align_timezone(cfg)        (ok, message) set the zone in clock.json; message ""
+                                 if it was already right
+      resync()                   (ok, message) sync with the time server now
+      set_clock(ts)              (ok, message) set the clock to this Unix time
     """
 
     def __init__(self, platform, now=None, sleep=None):
@@ -393,6 +435,7 @@ class Engine:
             "child_is_admin": admin,
             "enforced": st["limited"] and admin is False and not self.p.bypassed(),
             "pending": None,
+            "time": self.time_describe(now),   # since 1.4.6
         }
         if pend:
             left = max(0, self._pending_left(pend))
@@ -471,6 +514,101 @@ class Engine:
         self._write(LOCKSTATE_FILE, {"locked": False})
         return True, "The child's account is not locked."
 
+    # the PC's clock (since 1.4.6; see the notes at the top)
+    def clock_setting(self):
+        c = self._json(CLOCK_FILE)
+        return c if c.get("align") else {}
+
+    def time_describe(self, now=None):
+        now = now or self.now()
+        info_f = getattr(self.p, "time_info", None)
+        try:
+            info = info_f() if info_f else {}
+        except OSError:
+            info = {}
+        off = now.astimezone().utcoffset()
+        run = self._json(CLOCKRUN_FILE)
+        return {"tz": info.get("tz", ""), "auto": info.get("auto"),
+                "offset": off.total_seconds() if off is not None else None,
+                "align": bool(self.clock_setting()),
+                "last": {k: run.get(k) for k in ("ok", "message", "at")} if run.get("at") else None}
+
+    def set_clock_align(self, on, tz="", tz_win=""):
+        """The parent's checkbox.  Returns (ok, message)."""
+        if not hasattr(self.p, "time_info"):
+            return False, "This PC can't do that."
+        cfg = self.clock_setting()
+        if on:
+            if not (_zone_ok(tz) and _zone_ok(tz_win, allow_empty=True)):
+                return False, "The time zone sent was not in the expected form."
+            saved = cfg.get("saved") if cfg else self.p.auto_state()
+            self._write(CLOCK_FILE, {"align": True, "tz": tz, "tz_win": tz_win, "saved": saved})
+            self._log(f"clock: keep aligned switched on (time zone {tz_win or tz}; "
+                      f"automatic time was {_auto_word(saved)})")
+            ok, msg = self.clock_check(force=True)
+            return True, "The PC will keep its clock aligned with yours.  " + msg
+        if not cfg:
+            return True, "The PC's clock was not being kept aligned."
+        ok, msg = self.p.restore_auto(cfg.get("saved") or {})
+        self._remove(CLOCK_FILE)
+        self._log("clock: keep aligned switched off; automatic time put back to "
+                  f"{_auto_word(cfg.get('saved'))}" + ("" if ok else f" - FAILED: {msg}"))
+        if not ok:
+            return False, "Stopped keeping the clock aligned, but its time setting could not be put back: " + msg
+        return True, f"Stopped.  The PC's automatic time setting is back to {_auto_word(cfg.get('saved'))}."
+
+    def clock_set(self, ts):
+        """The parent app sets the clock to its own (only while aligned)."""
+        if not self.clock_setting():
+            return False, "The PC's clock is not set to be kept aligned."
+        ok, msg = self.p.set_clock(ts)
+        self._log("clock: set to the parent's time" + ("" if ok else f" - FAILED: {msg}"))
+        if ok:
+            self.clock_check(force=True, sync=False)      # and the time zone
+        return ok, ("Clock set to match yours." if ok else "Could not set the clock: " + msg)
+
+    def clock_check(self, force=False, sync=True):
+        """At start (retrying) and hourly: keep the clock right.  (ok, message)."""
+        if not hasattr(self.p, "time_info"):
+            return True, ""
+        up, boot = self._uptime(), self._boot()
+        run = self._json(CLOCKRUN_FILE)
+        if run.get("boot") != boot or up < run.get("last_up", 0) - 5:
+            run = {"boot": boot, "boot_done": False}          # the PC has started again
+        last = run.get("last_up")
+        in_boot = not run.get("boot_done") and up < CLOCK_BOOT_WINDOW
+        if not (force or in_boot or last is None or up - last >= CLOCK_EVERY):
+            return True, ""
+        cfg = self.clock_setting()
+        try:
+            info = self.p.time_info()
+        except OSError as e:
+            info = {"auto": None, "error": str(e)}
+        done, ok = [], True
+        if cfg:
+            if info.get("auto") is False:
+                a_ok, a_msg = self.p.set_auto_on()
+                done.append("automatic time switched back on" if a_ok else f"could not switch automatic time on: {a_msg}")
+                ok = ok and a_ok
+            z_ok, z_msg = self.p.align_timezone(cfg)
+            if z_msg:
+                done.append(z_msg)
+            ok = ok and z_ok
+        if sync and (cfg or info.get("auto")):
+            s_ok, s_msg = self.p.resync()
+            done.append("synced with the time server" if s_ok else f"time sync failed: {s_msg}")
+            ok = ok and s_ok
+        elif sync and info.get("auto") is False:
+            done.append("automatic time is off on this PC, so it was not synced")
+        msg = "; ".join(done)
+        run.update(last_up=up, ok=ok, message=msg, at=self.now().timestamp())
+        if (ok and sync) or up >= CLOCK_BOOT_WINDOW:
+            run["boot_done"] = True
+        self._write(CLOCKRUN_FILE, run)
+        if msg:
+            self._log("clock: " + msg)
+        return ok, msg
+
     # warnings
     def _due_warning(self, remaining, warn, sent):
         """The warning to show now (seconds point), or None."""
@@ -524,6 +662,10 @@ class Engine:
         something).  Keeps going for up to max_seconds when an event is due
         within the minute, so warnings and actions happen on time."""
         started = time.monotonic()
+        try:
+            self.clock_check()            # first, so the lock decision uses the corrected clock
+        except Exception as e:            # never let the clock stop the login times
+            self._log(f"clock: check failed: {e}")
         while True:
             wait = self._once()
             left = max_seconds - (time.monotonic() - started)

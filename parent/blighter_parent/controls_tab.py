@@ -29,7 +29,15 @@
 #     allows logging in until a chosen time today and ends by itself.
 #     Login times follow the PC's own clock, so when the PC is read the tab
 #     compares that clock with this one and warns if they differ by more
-#     than 2 minutes (since 1.4.3).
+#     than 2 minutes (since 1.4.3; since 1.4.6 in local time, and also if
+#     the time zones differ or the PC's automatic time setting is off).
+#   PC clock (since 1.4.6) - "Keep child system clock aligned with mine",
+#     applied when clicked, after a message saying what it does: the PC
+#     takes this PC's time zone and switches automatic time on, re-checks
+#     at every start and hourly and syncs (with this app closed too; see
+#     common/lockout.py), and this app sets the PC's clock to its own when
+#     it is more than 2 minutes out.  Unticking puts the PC's own automatic
+#     or manual setting back.
 #     The schedule is kept and enforced on the PC itself (common/lockout.py),
 #     so it works with this app closed.  Only the child's account is locked;
 #     the PC refuses a schedule if that account is an administrator.
@@ -55,13 +63,14 @@
 # LICENSE file or <https://www.gnu.org/licenses/> for details.
 # -----------------------------------------------------------------------------
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimeZone, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton,
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 import sys
 import time
+from datetime import datetime
 
 from .shared import domains, lockout
 from .workers import run_bg
@@ -146,15 +155,59 @@ def clock_difference(pc_clock, sent, received):
     return pc_clock - (sent + received) / 2
 
 
-def clock_text(diff, name):
-    """The warning for a clock difference, or "" if within the limit."""
-    if diff is None or abs(diff) <= CLOCK_LIMIT:
-        return ""
-    mins = round(abs(diff) / 60)
-    way = "ahead of" if diff > 0 else "behind"
-    return (f"<b>{name}'s PC clock is about {mins} minutes {way} this PC's.</b>  Login times follow the "
-            "PC's clock, so they may lock or unlock at the wrong time.  (This compares the two clocks; "
-            "it can't tell which is right.)")
+def my_zone():
+    """This PC's time zone: (IANA name, Windows name, UTC offset in seconds now)."""
+    iana = bytes(QTimeZone.systemTimeZoneId().data()).decode("ascii", "replace")
+    win = bytes(QTimeZone.ianaIdToWindowsId(iana.encode()).data()).decode("ascii", "replace") if iana else ""
+    off = datetime.now().astimezone().utcoffset()
+    return iana, win, off.total_seconds() if off is not None else 0.0
+
+
+def clock_report(login, sent, received, name, platform="", zone=None):
+    """Compare the PC's time with this one's (since 1.4.6 in local time,
+    with the time zones and the PC's automatic time setting).
+    Returns {"text": the orange notice (HTML) or "", "problem": short words
+    for the child list or "", "fix": True if the PC is kept aligned and its
+    clock or zone is out, so this app should set it}."""
+    login = login or {}
+    t = login.get("time") or {}
+    iana, win, my_off = zone or my_zone()
+    diff = clock_difference(login.get("clock"), sent, received)
+    parts, short, fix = [], [], False
+    pc_off = t.get("offset")
+    pc_tz = t.get("tz") or ""
+    mine = win if platform == "windows" else iana
+    zone_differs = bool(t) and ((isinstance(pc_off, (int, float)) and abs(pc_off - my_off) > 60)
+                                or (bool(pc_tz) and bool(mine) and pc_tz != mine))
+    if zone_differs:
+        parts.append(f"<b>{name}'s PC is set to a different time zone</b> ({pc_tz or '?'}; this PC: "
+                     f"{mine or '?'}).")
+        short.append("time zone")
+    if diff is not None:
+        local = diff + ((pc_off - my_off) if isinstance(pc_off, (int, float)) else 0)
+        if abs(local) > CLOCK_LIMIT:
+            mins = round(abs(local) / 60)
+            way = "ahead of" if local > 0 else "behind"
+            parts.append(f"<b>{name}'s PC shows a time about {mins} minutes {way} this PC's.</b>")
+            short.append("clock")
+        if abs(diff) > CLOCK_LIMIT:
+            fix = True
+    if t.get("auto") is False:
+        parts.append(f"Automatic time setting is <b>off</b> on {name}'s PC.")
+        short.append("manual time")
+    last = t.get("last") or {}
+    if t.get("align") and last.get("ok") is False:
+        parts.append(f"<b>Could not keep the clock aligned:</b> {last.get('message') or 'unknown reason'}.")
+        short.append("clock fix failed")
+    fix = bool(t.get("align")) and (fix or zone_differs)
+    if not parts:
+        return {"text": "", "problem": "", "fix": False}
+    tail = ("  Login times follow the PC's clock, so they may lock or unlock at the wrong time.")
+    if any(x in short for x in ("time zone", "clock")) and not t.get("align"):
+        tail += ("  Tick <i>Keep child system clock aligned with mine</i> (below) to correct it.")
+    elif fix:
+        tail += "  It is being set to match this PC."
+    return {"text": " ".join(parts) + tail, "problem": ", ".join(short), "fix": fix}
 
 
 class TimeField(QLineEdit):
@@ -299,6 +352,7 @@ class PeriodEditor:
 class ControlsTab(QWidget):
     status = Signal(str)
     control_known = Signal(str, dict)     # child id, {"state", "by", "since", "bypassed"}
+    clock_known = Signal(str, str)        # child id, clock problem in a few words ("" = none)
 
     def __init__(self, remotes, parent=None):
         super().__init__(parent)
@@ -310,6 +364,7 @@ class ControlsTab(QWidget):
         self.dirty = False
         self._loading = False
         self._seq = 0
+        self.platform = ""         # "windows" or "" (Ubuntu), from the last read
 
         # ---- internet access
         self.group = QButtonGroup(self)
@@ -464,6 +519,16 @@ class ControlsTab(QWidget):
         xnote.setWordWrap(True)
         lb.addWidget(xnote)
 
+        # ---- the PC's clock (since 1.4.6)
+        clock_box = QGroupBox("PC clock")
+        cl = QVBoxLayout(clock_box)
+        self.align = QCheckBox("Keep child system clock aligned with mine")
+        self.align.clicked.connect(self._align_clicked)
+        cl.addWidget(self.align)
+        self.time_label = QLabel("")
+        self.time_label.setWordWrap(True)
+        cl.addWidget(self.time_label)
+
         # ---- this PC
         pc = QGroupBox("This PC")
         pl = QVBoxLayout(pc)
@@ -512,6 +577,7 @@ class ControlsTab(QWidget):
         lay.addWidget(self.clock_label)
         lay.addWidget(access)
         lay.addWidget(self.login_box)
+        lay.addWidget(clock_box)
         lay.addWidget(pc)
         lay.addStretch(1)
         scroll = QScrollArea()
@@ -559,6 +625,8 @@ class ControlsTab(QWidget):
         self.extra_time.setEnabled(live)
         self.b_extra.setEnabled(live and bool(self.extra_time.value()))
         self.b_extra_end.setEnabled(live and bool(self.login.get("extension")))
+        has_time = has_login and bool(self.login.get("time"))
+        self.align.setEnabled(has_time)
         pending = has_login and bool(self.login.get("pending"))
         self.b_cancel.setVisible(pending)
         self.b_cancel.setEnabled(pending and ready)
@@ -618,6 +686,19 @@ class ControlsTab(QWidget):
             self._loading = False
             self.dirty = False
         self.limit.setText(f"Limit when {self._name()} can log in")
+        t = (login or {}).get("time") or {}
+        self.align.setChecked(bool(t.get("align")))
+        if login is None:
+            self.time_label.setText("")
+        elif not t:
+            self.time_label.setText(f"Needs Blighter child 1.4.6 on {self._name()}'s PC.")
+        else:
+            auto = {True: "on", False: "off"}.get(t.get("auto"), "unknown")
+            last = t.get("last") or {}
+            when = (f"  Last check {datetime.fromtimestamp(last['at']).strftime('%H:%M')}: "
+                    f"{last.get('message') or 'nothing to do'}." if last.get("at") else "")
+            self.time_label.setText(f"{self._name()}'s PC: time zone {t.get('tz') or '?'}, automatic time "
+                                    f"setting {auto}.{when}")
         self._draw_strips()
         if login is None:
             self.login_label.setText("")
@@ -762,7 +843,8 @@ class ControlsTab(QWidget):
             data, sent, received = reply
             if not self._end(tag):
                 return
-            self._show_clock(child, (data.get("login") or {}).get("clock"), sent, received)
+            self.platform = data.get("platform", "")
+            self._show_clock(child, data.get("login"), sent, received)
             info = dict(data.get("control") or {})
             if not info:
                 self.known = None
@@ -793,13 +875,83 @@ class ControlsTab(QWidget):
 
         run_bg(call, ok, err)
 
-    def _show_clock(self, child, pc_clock, sent, received):
-        diff = clock_difference(pc_clock, sent, received)
-        text = clock_text(diff, child.name)
-        self.clock_label.setText(text)
-        self.clock_label.setVisible(bool(text))
-        if text:
-            print(f"clock check: {child.name}'s PC differs by {diff:+.0f} s", file=sys.stderr, flush=True)
+    def _show_clock(self, child, login, sent, received, allow_fix=True):
+        rep = clock_report(login, sent, received, child.name, self.platform)
+        self.clock_label.setText(rep["text"])
+        self.clock_label.setVisible(bool(rep["text"]))
+        self.clock_known.emit(child.id, rep["problem"])
+        if rep["problem"]:
+            print(f"clock check: {child.name}: {rep['problem']}", file=sys.stderr, flush=True)
+        if rep["fix"] and allow_fix:
+            self._fix_clock(child)
+
+    def _fix_clock(self, child):
+        """Kept aligned but out: set the PC's clock (and zone) to this PC's."""
+        def ok(res):
+            self.status.emit(f"{child.name}: {res.get('message', '')}")
+            if child is self.child and not self.busy and res.get("login"):
+                self._show_login(res["login"], keep_edits=True)
+                self._show_clock(child, res["login"], *res["_times"], allow_fix=False)
+
+        def err(msg):
+            self.status.emit(f"{child.name}: could not set the clock: {msg}")
+
+        def call():
+            remote = self.remotes.get(child)
+            sent = time.time()
+            res = remote.clock_set(time.time())
+            res["_times"] = (sent, time.time())
+            return res
+
+        run_bg(call, ok, err)
+
+    def _align_clicked(self, on):
+        if not self.child or self.busy or not self.login:
+            self.align.setChecked(not on)
+            return
+        child = self.child
+        name = child.name
+        if on:
+            text = (f"{name}'s PC will set its time zone to this PC's and switch its automatic time setting "
+                    "on.  At every start and every hour it checks them again (putting back anything changed "
+                    "on the PC) and syncs with the internet time server - this works with this app closed.  "
+                    "While this app is running it also sets the PC's clock to this PC's when it is more than "
+                    "2 minutes out.\n\nIf it can't be done you'll see a warning here.")
+        else:
+            text = (f"{name}'s PC stops correcting its clock.  Its automatic time setting goes back to what it "
+                    "was before you ticked this (manual stays manual, automatic stays automatic); the time and "
+                    "time zone stay as they are now.\n\nYou will still be warned if its clock or time zone "
+                    "differs from this PC's.")
+        r = QMessageBox.question(self, "Keep child system clock aligned", text,
+                                 QMessageBox.Ok | QMessageBox.Cancel, QMessageBox.Ok)
+        if r != QMessageBox.Ok:
+            self.align.setChecked(not on)
+            return
+        iana, win, _ = my_zone()
+        tag = self._begin()
+        self.status.emit(f"{name}: {'aligning' if on else 'no longer aligning'} the PC's clock…")
+
+        def ok(res):
+            mine = self._end(tag)
+            self.status.emit(f"{name}: {res.get('message', '')}")
+            if mine and res.get("login"):
+                self._show_login(res["login"], keep_edits=True)
+                self._show_clock(child, res["login"], *res["_times"])
+            if not res.get("ok"):
+                QMessageBox.warning(self, "PC clock", f"{name}: {res.get('message', '')}")
+
+        def err(msg):
+            if self._end(tag):
+                self.align.setChecked(not on)
+            QMessageBox.critical(self, "PC clock", f"{name}: {msg}")
+
+        def call():
+            sent = time.time()
+            res = self.remotes.get(child).clock_align(on, iana, win)
+            res["_times"] = (sent, time.time())
+            return res
+
+        run_bg(call, ok, err)
 
     def _clicked(self, button):
         state = next((s for s, rb in self.radios.items() if rb is button), None)

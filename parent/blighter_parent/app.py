@@ -42,6 +42,11 @@
 # Look and feel (colours, buttons, cursor, Linux font/check boxes): style.py.
 # Since 1.4.2 the app's shield icon sits at the top right, over the menu
 # bar and the tab bar (BrandIcon; hidden if the window is too narrow).
+# PC clocks (since 1.4.6): a child whose PC clock, time zone or automatic
+# time setting is wrong is marked "- CLOCK: ..." in the list.  The Controls
+# tab checks when it reads the PC; for every child the app is logged in to
+# it is also checked in the background about hourly, and a PC set to be
+# kept aligned has its clock set to this PC's if it is out.
 # Closing (since 1.4.2): the app quits at once unless a change is still
 # being sent to a PC (Apply, a Controls setting, login times...).  Then a
 # "Shutting down" overlay with counting dots shows it is not frozen, and
@@ -73,7 +78,7 @@ from . import discovery
 from .activity_tab import ActivityTab
 from .collector import Collector
 from .config_store import Store
-from .controls_tab import ControlsTab
+from .controls_tab import ControlsTab, clock_report
 from .dialogs import ChildDialog, ReconnectDialog, ask_password
 from .pc_tab import PCTab
 from .remote import RemoteManager, is_reachable, search_allowed, writes_in_flight
@@ -197,6 +202,8 @@ class MainWindow(QMainWindow):
         self.collector = Collector(self.remotes, self.store, self)
         self.online = {}
         self.control = {}     # child id -> {"state", "by", "since", "bypassed"}, as last reported by the PC
+        self.clock = {}       # child id -> clock problem in a few words ("" = none), since 1.4.6
+        self.clock_checked = {}   # child id -> time.monotonic() of the last background clock check
         self.icons = {True: _dot("#27ae60"), False: _dot("#95a5a6"), None: _dot("#f1c40f")}
         self.current = None
 
@@ -247,6 +254,7 @@ class MainWindow(QMainWindow):
             t.status.connect(self.say)
         self.activity.add_domain.connect(self._add_domain)
         self.controls.control_known.connect(self._control_known)
+        self.controls.clock_known.connect(self._clock_known)
         self.pc_tab.control_known.connect(self._control_known)
         self.collector.updated.connect(self._collected)
 
@@ -314,6 +322,9 @@ class MainWindow(QMainWindow):
         self.poll.timeout.connect(self._check_online)
         self.poll.start()
         self._check_online()
+        self.clock_timer = QTimer(self, interval=300_000)     # every 5 minutes: any check due?
+        self.clock_timer.timeout.connect(self._check_clocks)
+        self.clock_timer.start()
         if self.store.keyring_error:
             self.say(f"Keyring not available ({self.store.keyring_error}) - passwords kept for this session only.")
         elif not self.store.children:
@@ -334,7 +345,7 @@ class MainWindow(QMainWindow):
         for c in self.store.children:
             it = QListWidgetItem(self.icons[self.online.get(c.id)], self._label(c))
             it.setData(Qt.UserRole, c.id)
-            if self._control_suffix(c.id):
+            if self._control_suffix(c.id) or self._clock_suffix(c.id):
                 it.setForeground(QColor("#c0392b"))
             self.list.addItem(it)
         self.list.blockSignals(False)
@@ -349,7 +360,52 @@ class MainWindow(QMainWindow):
             self._set_child(None)
 
     def _label(self, c):
-        return c.label() + self._control_suffix(c.id)
+        return c.label() + self._control_suffix(c.id) + self._clock_suffix(c.id)
+
+    def _clock_suffix(self, cid):
+        problem = self.clock.get(cid)
+        return f"   - CLOCK: {problem}" if problem else ""
+
+    def _relabel(self, child_id):
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            c = self._child_by_id(it.data(Qt.UserRole))
+            if c and c.id == child_id:
+                it.setText(self._label(c))
+                it.setForeground(QColor("#c0392b") if self._control_suffix(c.id) or self._clock_suffix(c.id)
+                                 else self.list.palette().text().color())
+
+    def _clock_known(self, child_id, problem):
+        self.clock_checked[child_id] = time.monotonic()
+        if self.clock.get(child_id, "") != problem:
+            self.clock[child_id] = problem
+            self._relabel(child_id)
+
+    def _check_clocks(self):
+        """About hourly, for each child the app is logged in to: read the PC's
+        time, mark the list, and set the clock if it is kept aligned and out."""
+        for c in list(self.store.children):
+            if not self.remotes.is_connected(c):
+                continue
+            last = self.clock_checked.get(c.id)
+            if last is not None and time.monotonic() - last < 3300:
+                continue
+            self.clock_checked[c.id] = time.monotonic()
+
+            def job(c=c):
+                remote = self.remotes.get(c)
+                sent = time.time()
+                data = remote.get()
+                rep = clock_report(data.get("login"), sent, time.time(), c.name, data.get("platform", ""))
+                if rep["fix"]:
+                    sent = time.time()
+                    res = remote.clock_set(time.time())
+                    rep = clock_report(res.get("login") or data.get("login"), sent, time.time(), c.name,
+                                       data.get("platform", ""))
+                    rep["fix"] = False
+                return rep
+
+            run_bg(job, lambda rep, c=c: self._clock_known(c.id, rep["problem"]), quiet=True)
 
     def _control_suffix(self, cid):
         info = self.control.get(cid) or {}
@@ -382,7 +438,7 @@ class MainWindow(QMainWindow):
             c = self._child_by_id(it.data(Qt.UserRole))
             if c and c.id == child_id:
                 it.setText(self._label(c))
-                it.setForeground(QColor("#c0392b") if self._control_suffix(c.id)
+                it.setForeground(QColor("#c0392b") if self._control_suffix(c.id) or self._clock_suffix(c.id)
                                  else self.list.palette().text().color())
         if self.current and self.current.id == child_id:
             self.rules.show_control(info)

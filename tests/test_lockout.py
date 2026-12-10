@@ -435,5 +435,112 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(d["enforced"])
 
 
+
+class ClockPC(FakePC):
+    """FakePC with a system clock setting (since 1.4.6)."""
+    def __init__(self, folder):
+        super().__init__(folder)
+        self.auto, self.tz, self.net = False, "Europe/Paris", True
+        self.calls = []
+
+    def time_info(self):
+        return {"tz": self.tz, "auto": self.auto}
+
+    def auto_state(self):
+        return {"auto": self.auto}
+
+    def set_auto_on(self):
+        self.calls.append("auto on")
+        self.auto = True
+        return True, ""
+
+    def restore_auto(self, saved):
+        self.calls.append(f"restore {saved.get('auto')}")
+        self.auto = saved.get("auto")
+        return True, ""
+
+    def align_timezone(self, cfg):
+        if self.tz == cfg["tz"]:
+            return True, ""
+        old, self.tz = self.tz, cfg["tz"]
+        return True, f"time zone set to {self.tz} (was {old})"
+
+    def resync(self):
+        self.calls.append("resync")
+        return (True, "") if self.net else (False, "no network")
+
+    def set_clock(self, ts):
+        self.calls.append("set")
+        return True, ""
+
+
+class ClockTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.pc = ClockPC(self.tmp.name)
+        self.c = Clock(MON.replace(hour=10))
+        self.c.jumped = 970                                 # uptime 30 s: just started
+        self.pc.clock = self.c
+        self.e = lockout.Engine(self.pc, now=self.c, sleep=self.c.sleep)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def minutes(self, n):
+        for _ in range(n):
+            self.e.clock_check()
+            self.c.sleep(60)
+
+    def test_unticked_manual_never_touched(self):
+        self.minutes(120)
+        self.assertNotIn("resync", self.pc.calls)
+        self.assertFalse(self.pc.auto)
+        self.assertEqual(self.pc.tz, "Europe/Paris")
+
+    def test_unticked_auto_nudged_at_start_then_hourly(self):
+        self.pc.auto = True
+        self.pc.net = False
+        self.minutes(3)                                     # network not up: retried each minute
+        self.assertEqual(self.pc.calls.count("resync"), 3)
+        self.pc.net = True
+        self.minutes(1)                                     # works: stop retrying
+        self.minutes(30)
+        self.assertEqual(self.pc.calls.count("resync"), 4)
+        self.minutes(40)                                    # an hour after the last one
+        self.assertEqual(self.pc.calls.count("resync"), 5)
+
+    def test_tick_untick_restores_manual(self):
+        ok, _ = self.e.set_clock_align(True, "Europe/London", "GMT Standard Time")
+        self.assertTrue(ok)
+        self.assertTrue(self.pc.auto)
+        self.assertEqual(self.pc.tz, "Europe/London")
+        self.pc.auto, self.pc.tz = False, "Asia/Tokyo"      # changed on the PC
+        self.c.sleep(3600)
+        self.e.clock_check()
+        self.assertTrue(self.pc.auto)
+        self.assertEqual(self.pc.tz, "Europe/London")
+        self.assertTrue(self.e.describe()["time"]["align"])
+        ok, _ = self.e.set_clock_align(False)
+        self.assertTrue(ok)
+        self.assertFalse(self.pc.auto)                      # manual again
+        self.assertEqual(self.pc.tz, "Europe/London")       # the zone stays corrected
+        self.assertFalse(self.e.describe()["time"]["align"])
+
+    def test_tick_untick_keeps_automatic(self):
+        self.pc.auto = True
+        self.e.set_clock_align(True, "Europe/London", "")
+        self.e.set_clock_align(False)
+        self.assertTrue(self.pc.auto)
+
+    def test_set_clock_only_when_aligned(self):
+        self.assertFalse(self.e.clock_set(MON.timestamp())[0])
+        self.e.set_clock_align(True, "Europe/London", "")
+        self.assertTrue(self.e.clock_set(MON.timestamp())[0])
+        self.assertIn("set", self.pc.calls)
+
+    def test_bad_zone_refused(self):
+        self.assertFalse(self.e.set_clock_align(True, "Europe/London; rm -rf /", "")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

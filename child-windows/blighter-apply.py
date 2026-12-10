@@ -57,6 +57,11 @@
 #   tick                the minute check run by the "Login times" task (as
 #                       SYSTEM): lock / unlock the child's account, warnings,
 #                       warned actions
+#   clock-align on|off  (since 1.4.6) the parent's "Keep child system clock
+#                       aligned with mine": on reads {"tz","tz_win"} JSON on
+#                       stdin (the parent's time zone); see lockout.py
+#   clock-set UNIXTIME  (since 1.4.6) set the clock to the parent's, only
+#                       while it is kept aligned
 #   release             unlock the child's account if Blighter locked it
 #                       (used by blighter-setup.ps1 -Remove)
 # Login times lock the child's account with Windows' own logon hours, set
@@ -103,7 +108,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Ubuntu he
 import logtail  # noqa: E402  (incremental log reading, same file as the Ubuntu helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Ubuntu helper)
 
-VERSION = "1.4.5"
+VERSION = "1.4.6"
 PLATFORM = "windows"
 SERVICE = "squidsrv"            # service name used by Diladele's installer
 CHILD_CONF = os.path.join(HERE, "child.conf")
@@ -883,6 +888,34 @@ def _ps_quote(text):
     return "'" + text.replace("'", "''") + "'"
 
 
+W32TIME_KEY = r"HKLM\SYSTEM\CurrentControlSet\Services\W32Time"
+W32TIME_PARAMS = W32TIME_KEY + r"\Parameters"
+
+
+def _w32time_state():
+    """{"type": "NTP"/"NoSync"/..., "start": 2 auto / 3 manual / 4 disabled, "auto": bool or None}"""
+    st = {"type": None, "start": None, "auto": None}
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\W32Time") as k:
+            st["start"] = int(winreg.QueryValueEx(k, "Start")[0])
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\W32Time\Parameters") as k:
+            st["type"] = str(winreg.QueryValueEx(k, "Type")[0])
+    except (OSError, ValueError, ImportError):
+        return st
+    st["auto"] = st["type"] != "NoSync" and st["start"] != 4
+    return st
+
+
+def _run_steps(steps):
+    for cmd in steps:
+        code, text = run(cmd, timeout=45)
+        # sc start: 1056 = already running
+        if code != 0 and not (cmd[:2] == ["sc.exe", "start"] and "1056" in text):
+            return False, f"{' '.join(cmd[:3])}: {text[-200:]}"
+    return True, ""
+
+
 class WindowsPC:
     state_dir = LOGIN_DIR
 
@@ -999,6 +1032,65 @@ class WindowsPC:
         else:
             self.log("warning box started for " + ", ".join(f"{acc} (session {sid})" for sid, acc in sorted(set(sessions))))
 
+    # the clock (since 1.4.6; see lockout.py).  Windows' "Set time
+    # automatically" is the Windows Time service's Type (NTP / NT5DS /
+    # AllSync = on, NoSync = off) plus the service not being disabled.
+    def time_info(self):
+        code, tz = run(["tzutil.exe", "/g"], timeout=20)
+        st = _w32time_state()
+        return {"tz": tz.strip() if code == 0 else "", "auto": st["auto"]}
+
+    def auto_state(self):
+        return _w32time_state()
+
+    def set_auto_on(self):
+        st = _w32time_state()
+        steps = []
+        if st["start"] == 4:                                    # disabled
+            steps.append(["sc.exe", "config", "w32time", "start=", "demand"])
+        if st["type"] == "NoSync" or not st["type"]:
+            steps.append(["reg.exe", "add", W32TIME_PARAMS, "/v", "Type", "/t", "REG_SZ", "/d", "NTP", "/f"])
+        steps.append(["sc.exe", "start", "w32time"])
+        steps.append(["w32tm.exe", "/config", "/update"])
+        return _run_steps(steps)
+
+    def restore_auto(self, saved):
+        if not saved or saved.get("type") is None:
+            return True, "nothing to put back"
+        steps = [["reg.exe", "add", W32TIME_PARAMS, "/v", "Type", "/t", "REG_SZ", "/d", saved["type"], "/f"]]
+        start = {2: "auto", 3: "demand", 4: "disabled"}.get(saved.get("start"))
+        if start:
+            steps.append(["sc.exe", "config", "w32time", "start=", start])
+        steps.append(["w32tm.exe", "/config", "/update"])
+        if saved.get("start") == 4:
+            steps.append(["sc.exe", "stop", "w32time"])
+        return _run_steps(steps)
+
+    def align_timezone(self, cfg):
+        want = cfg.get("tz_win") or ""
+        if not want:
+            return True, ""
+        code, cur = run(["tzutil.exe", "/g"], timeout=20)
+        cur = cur.strip()
+        if code == 0 and cur == want:
+            return True, ""
+        code, text = run(["tzutil.exe", "/s", want], timeout=20)
+        if code != 0:
+            return False, f"could not set the time zone to {want}: {text[-200:]}"
+        return True, f"time zone set to {want} (was {cur or 'unknown'})"
+
+    def resync(self):
+        run(["sc.exe", "start", "w32time"], timeout=30)          # "already running" is fine
+        code, text = run(["w32tm.exe", "/resync", "/force"], timeout=45)
+        return code == 0, ("" if code == 0 else text[-300:])
+
+    def set_clock(self, ts):
+        ms = int(float(ts) * 1000)
+        code, text = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                          f"Set-Date -Date ([DateTimeOffset]::FromUnixTimeMilliseconds({ms}).LocalDateTime)"
+                          " | Out-Null"], timeout=60)
+        return code == 0, text[-300:]
+
     def bypassed(self):
         return is_bypassed()
 
@@ -1063,6 +1155,34 @@ def cmd_tick():
     if not os.path.exists(CHILD_CONF):
         return
     engine().tick()
+
+
+def cmd_clock_align(arg):
+    """The parent's "Keep child system clock aligned with mine" (since 1.4.6)."""
+    data = {}
+    if arg == "on":
+        try:
+            data = json.loads(sys.stdin.read(10_000) or "{}")
+        except ValueError:
+            out({"ok": False, "message": "Input was not valid JSON"}, 1)
+        if not isinstance(data, dict):
+            out({"ok": False, "message": "Input was not in the expected form"}, 1)
+    eng = engine()
+    ok, msg = eng.set_clock_align(arg == "on", str(data.get("tz", "")), str(data.get("tz_win", "")))
+    out({"ok": ok, "message": msg, "login": eng.describe()}, 0 if ok else 1)
+
+
+def cmd_clock_set(arg):
+    """Set the clock to the parent's (only while kept aligned; since 1.4.6)."""
+    try:
+        ts = float(arg)
+    except ValueError:
+        out({"ok": False, "message": "Not a time"}, 1)
+    if not 1.7e9 < ts < 4.1e9:
+        out({"ok": False, "message": "That time is not plausible"}, 1)
+    eng = engine()
+    ok, msg = eng.clock_set(ts)
+    out({"ok": ok, "message": msg, "login": eng.describe()}, 0 if ok else 1)
 
 
 def cmd_release():
@@ -1194,7 +1314,8 @@ def cmd_banner():
 
 USAGE = ("usage: blighter-apply get|status|set|reload|log N [rotated]|logstart N [rotated]|"
          "lognext INO OFFSET|init|netinfo|filtered|block|open [local]|logout|shutdown|restart|"
-         "action logout|restart|shutdown 0|5|15|action cancel|login-set|extend HH:MM|end|tick|release|banner")
+         "action logout|restart|shutdown 0|5|15|action cancel|login-set|extend HH:MM|end|tick|release|banner|"
+         "clock-align on|off|clock-set TIME")
 
 
 def main():
@@ -1242,6 +1363,10 @@ def main():
         cmd_extend(rest[0])
     elif cmd == "tick" and not rest:
         cmd_tick()
+    elif cmd == "clock-align" and rest in (["on"], ["off"]):
+        cmd_clock_align(rest[0])
+    elif cmd == "clock-set" and len(rest) == 1:
+        cmd_clock_set(rest[0])
     elif cmd == "release" and not rest:
         cmd_release()
     elif cmd == "banner" and not rest:

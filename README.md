@@ -5,7 +5,7 @@ component (Ubuntu or Windows PCs), day-to-day use, limits, and how to
 build the packages (Linux and Windows).
 -->
 
-# Blighter Restrictor 1.4.5
+# Blighter Restrictor 1.4.6
 
 ## WHat is it?
 Monitor and restrict your children's web access on their Linux or Windows 10/11 PCs.
@@ -145,10 +145,10 @@ On the child's machine:
 
 ## 1. Install the parent app (first)
 
-**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.5_all.deb`, then start
+**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.6_all.deb`, then start
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor`).
 
-**Windows:** run `BlighterRestrictor-Setup-1.4.5.exe` (see "Building for
+**Windows:** run `BlighterRestrictor-Setup-1.4.6.exe` (see "Building for
 Windows" below). It isn't signed, so Windows SmartScreen shows a warning:
 click *More info → Run anyway*.
 
@@ -161,7 +161,7 @@ should ideally **not** be an administrator. The builds targeted Debian
 style Linux and have been tested on Ubuntu 26.04
 
 ```bash
-sudo apt install ./blighter-child_1.4.5_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.6_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 
@@ -206,7 +206,7 @@ administrator account** on the child's PC, not the child's account.
 
 1. Install the parent app on your own PC first (section 1). The installer's
    first page asks you to confirm this.
-2. Copy `BlighterChild-Setup-1.4.5.exe` to the child's PC.
+2. Copy `BlighterChild-Setup-1.4.6.exe` to the child's PC.
 3. Double-click the setup exe and follow the directions.
 4. It may take a while on some steps, do not give up unless sure it's failed.
 5. Pick the child's account from the list, then
@@ -432,13 +432,24 @@ Notes for Windows:
     HH:MM, any minute (since 1.4.3): `9:05` becomes 09:05, 00:00 is the
     start of a day and 24:00 its end, and a bad time is marked red and
     can't be applied. Login times follow the child PC's own clock, so the
-    tab warns if that clock differs from the parent PC's by more than 2
-    minutes (since 1.4.3). **Extra time** allows logging in
+    tab warns (and marks the child in the list) if its local time differs
+    from the parent PC's by more than 2 minutes, if its time zone differs,
+    or if its automatic time setting is off (since 1.4.6). **Extra time** allows logging in
     until a chosen time today and ends by itself. The PC enforces it on its
     own, so it works with the parent app closed. Only the child's account
     is locked, and the PC refuses login times if that account is an
     administrator. Ubuntu shows "Your account has expired" at a locked
     login; Windows shows that the account has time restrictions.
+  * **Keep child system clock aligned with mine** (PC clock, since 1.4.6) -
+    the child PC takes the parent PC's time zone and switches its automatic
+    time setting on; at every start and every hour it checks them again
+    (putting back anything changed on it) and syncs with the internet time
+    server, with the parent app closed too. While the parent app is
+    running it also sets the child's clock to its own when it is more than
+    2 minutes out. Unticking puts the child PC's own automatic or manual
+    setting back; the corrected time and time zone stay. Whether ticked or
+    not, a child PC with automatic time on is asked to sync at start and
+    hourly.
   * **Log child out**, **Restart PC**, **Shut down PC** - each asks first,
     then happens straight away, or after warnings on the child's screen at
     5 and 1 minutes, or at 15, 5 and 1 minutes. A waiting one can be

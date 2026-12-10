@@ -49,6 +49,11 @@
 #   extend HH:MM|end    extra time: the child may log in until HH:MM today
 #   tick                the minute check run by blighter-login.timer: lock /
 #                       unlock the child's account, warnings, warned actions
+#   clock-align on|off  (since 1.4.6) the parent's "Keep child system clock
+#                       aligned with mine": on reads {"tz","tz_win"} JSON on
+#                       stdin (the parent's time zone); see lockout.py
+#   clock-set UNIXTIME  (since 1.4.6) set the clock to the parent's, only
+#                       while it is kept aligned
 #   release             unlock the child's account if Blighter locked it
 #                       (used by blighter-setup --remove)
 # Login times lock the child's account by giving it an expiry date in the
@@ -89,7 +94,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Windows h
 import logtail  # noqa: E402  (incremental log reading, same file as the Windows helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Windows helper)
 
-VERSION = "1.4.5"
+VERSION = "1.4.6"
 BASE = "/etc/squid/blighter"
 MODE_FILE = os.path.join(BASE, "mode")
 ALLOW_FILE = os.path.join(BASE, "allow.list")
@@ -715,6 +720,55 @@ class LinuxPC:
         except OSError as e:
             self.log(f"warning not shown: {e}")
 
+    # the clock (since 1.4.6; see lockout.py) - timedatectl, so it works with
+    # systemd-timesyncd or chrony.  "auto" is timedatectl's NTP switch.
+    def time_info(self):
+        code, text = run(["timedatectl", "show", "-p", "Timezone", "-p", "NTP"])
+        vals = dict(line.split("=", 1) for line in text.splitlines() if "=" in line) if code == 0 else {}
+        auto = {"yes": True, "no": False}.get(vals.get("NTP"))
+        return {"tz": vals.get("Timezone", ""), "auto": auto}
+
+    def auto_state(self):
+        return {"auto": self.time_info()["auto"]}
+
+    def set_auto_on(self):
+        code, text = run(["timedatectl", "set-ntp", "true"])
+        return code == 0, text[-200:]
+
+    def restore_auto(self, saved):
+        if (saved or {}).get("auto") is not False:
+            return True, ""                      # it was automatic (or unknown): leave it on
+        code, text = run(["timedatectl", "set-ntp", "false"])
+        return code == 0, text[-200:]
+
+    def align_timezone(self, cfg):
+        want = cfg.get("tz") or ""
+        cur = self.time_info()["tz"]
+        if not want or cur == want:
+            return True, ""
+        code, text = run(["timedatectl", "set-timezone", want])
+        if code != 0:
+            return False, f"could not set the time zone to {want}: {text[-200:]}"
+        return True, f"time zone set to {want} (was {cur or 'unknown'})"
+
+    def resync(self):
+        if shutil.which("chronyc"):
+            code, text = run(["chronyc", "-a", "makestep"])
+            return code == 0, text[-200:]
+        code, text = run(["systemctl", "restart", "systemd-timesyncd"])
+        if code != 0:
+            return False, text[-200:]
+        for _ in range(10):                      # give it a few seconds to reach a server
+            time.sleep(2)
+            c, synced = run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"])
+            if synced.strip() == "yes":
+                return True, ""
+        return False, "no time server answered yet"
+
+    def set_clock(self, ts):
+        code, text = run(["date", "-u", "-s", "@%.3f" % float(ts)])
+        return code == 0, text[-200:]
+
     def bypassed(self):
         return False
 
@@ -775,6 +829,34 @@ def cmd_tick():
     if not os.path.exists(CHILD_CONF):
         return
     eng.tick()
+
+
+def cmd_clock_align(arg):
+    """The parent's "Keep child system clock aligned with mine" (since 1.4.6)."""
+    data = {}
+    if arg == "on":
+        try:
+            data = json.loads(sys.stdin.read(10_000) or "{}")
+        except ValueError:
+            out({"ok": False, "message": "Input was not valid JSON"}, 1)
+        if not isinstance(data, dict):
+            out({"ok": False, "message": "Input was not in the expected form"}, 1)
+    eng = engine()
+    ok, msg = eng.set_clock_align(arg == "on", str(data.get("tz", "")), str(data.get("tz_win", "")))
+    out({"ok": ok, "message": msg, "login": eng.describe()}, 0 if ok else 1)
+
+
+def cmd_clock_set(arg):
+    """Set the clock to the parent's (only while kept aligned; since 1.4.6)."""
+    try:
+        ts = float(arg)
+    except ValueError:
+        out({"ok": False, "message": "Not a time"}, 1)
+    if not 1.7e9 < ts < 4.1e9:
+        out({"ok": False, "message": "That time is not plausible"}, 1)
+    eng = engine()
+    ok, msg = eng.clock_set(ts)
+    out({"ok": ok, "message": msg, "login": eng.describe()}, 0 if ok else 1)
 
 
 def cmd_release():
@@ -923,7 +1005,8 @@ def cmd_banner():
 
 USAGE = ("usage: blighter-apply get|status|set|reload|log N [rotated]|logstart N [rotated]|"
          "lognext INO OFFSET|init|netinfo|filtered|block|open [local]|logout|shutdown|restart|"
-         "action logout|restart|shutdown 0|5|15|action cancel|login-set|extend HH:MM|end|tick|release|banner")
+         "action logout|restart|shutdown 0|5|15|action cancel|login-set|extend HH:MM|end|tick|release|banner|"
+         "clock-align on|off|clock-set TIME")
 
 
 def main():
@@ -967,6 +1050,10 @@ def main():
         cmd_extend(rest[0])
     elif cmd == "tick" and not rest:
         cmd_tick()
+    elif cmd == "clock-align" and rest in (["on"], ["off"]):
+        cmd_clock_align(rest[0])
+    elif cmd == "clock-set" and len(rest) == 1:
+        cmd_clock_set(rest[0])
     elif cmd == "release" and not rest:
         cmd_release()
     elif cmd == "banner" and not rest:

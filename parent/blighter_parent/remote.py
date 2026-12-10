@@ -369,6 +369,17 @@ class Remote:
         """Extra time until "HH:MM" today, or "" to end it."""
         return self._json_t(["extend", until or "end"], 120)
 
+    # ---- the PC's clock (1.4.6+) --------------------------------------------------------
+    def clock_align(self, on, tz="", tz_win=""):
+        """ "Keep child system clock aligned with mine": on with this PC's time zone, or off."""
+        stdin = json.dumps({"tz": tz, "tz_win": tz_win}) if on else None
+        code, out, err = self.run_helper(["clock-align", "on" if on else "off"], stdin, timeout=150)
+        return self._parse(code, out, err)
+
+    def clock_set(self, ts):
+        """Set the PC's clock to this Unix time (only while it is kept aligned)."""
+        return self._json_t(["clock-set", "%.3f" % ts], 150)
+
     def _json_t(self, args, timeout):
         code, out, err = self.run_helper(args, timeout=timeout)
         return self._parse(code, out, err)

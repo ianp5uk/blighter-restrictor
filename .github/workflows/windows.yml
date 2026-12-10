@@ -686,6 +686,28 @@ jobs:
           if ($t -ne "Test warning") { throw "blighter-warning.py printed: $t" }
           if (Test-Path "C:\ProgramData\BlighterChild\blighter-warning.ps1") { throw "old blighter-warning.ps1 still installed" }
           Write-Host "OK: warning box script"
+          # PC clock (since 1.4.6): reported, kept aligned, and the manual setting put back.
+          $params = "HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters"
+          $origType = (Get-ItemProperty $params).Type
+          $origTz = (tzutil /g)
+          Set-ItemProperty $params -Name Type -Value "NoSync"
+          $r = & $h get | ConvertFrom-Json
+          if (-not $r.login.time.tz) { throw "no time zone reported: $($r.login.time | ConvertTo-Json -Compress)" }
+          if ($r.login.time.auto -ne $false) { throw "manual time not reported as off: $($r.login.time | ConvertTo-Json -Compress)" }
+          $r = '{"tz":"Europe/London","tz_win":"GMT Standard Time"}' | & $h clock-align on | ConvertFrom-Json
+          if (-not $r.ok -or -not $r.login.time.align) { throw "clock-align on failed: $($r.message)" }
+          if ((tzutil /g) -ne "GMT Standard Time") { throw "time zone not set: $(tzutil /g)" }
+          if ((Get-ItemProperty $params).Type -eq "NoSync") { throw "automatic time not switched on" }
+          Write-Host "OK: aligned - $($r.message)"
+          $r = & $h clock-set ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000) | ConvertFrom-Json
+          if (-not $r.ok) { throw "clock-set failed: $($r.message)" }
+          $r = & $h clock-align off | ConvertFrom-Json
+          if (-not $r.ok -or $r.login.time.align) { throw "clock-align off failed: $($r.message)" }
+          if ((Get-ItemProperty $params).Type -ne "NoSync") { throw "manual time setting not put back" }
+          if ((tzutil /g) -ne "GMT Standard Time") { throw "time zone should stay as aligned" }
+          Write-Host "OK: unticked - manual time put back, time zone kept"
+          Set-ItemProperty $params -Name Type -Value $origType
+          tzutil /s "$origTz"
           # Leave it locked: the uninstaller must unlock it (checked after removal).
           $r = '{"enabled":true,"days":[[],[],[],[],[],[],[]],"warn":0,"at_lock":"logout"}' | & $h login-set | ConvertFrom-Json
           WaitLocked $true
