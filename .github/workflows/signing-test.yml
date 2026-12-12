@@ -38,14 +38,27 @@ jobs:
     runs-on: windows-latest
     environment: signing
     steps:
-      - name: Check the eSigner login and credential (no signing used)
+      # The action only passes the login to sign / batch_sign, so it is used
+      # here just to install CodeSignTool, which is then run directly.
+      - name: Install CodeSignTool
         uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
         with:
-          command: credential_info
-          username: ${{ secrets.ES_USERNAME }}
-          password: ${{ secrets.ES_PASSWORD }}
-          credential_id: ${{ secrets.ES_CREDENTIAL_ID }}
+          command: --version
           environment_name: PROD
+
+      - name: Check the eSigner login and credential (no signing used)
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+        run: |
+          Set-Location $env:CODE_SIGN_TOOL_PATH
+          $java = Join-Path $env:JAVA_HOME "bin\java.exe"
+          $jar = Get-ChildItem jar\code_sign_tool-*.jar | Select-Object -First 1
+          $out = & $java -jar $jar.FullName credential_info "-username=$env:ES_USERNAME" "-password=$env:ES_PASSWORD" "-credential_id=$env:ES_CREDENTIAL_ID" 2>&1
+          $out | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0 -or ($out -join "`n") -match "Error|error|Missing|invalid") { throw "credential_info failed" }
 
       - name: Fetch the child installer to sign
         if: inputs.sign
