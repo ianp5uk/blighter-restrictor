@@ -149,8 +149,10 @@ On the child's machine:
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor`).
 
 **Windows:** run `BlighterRestrictor-Setup-1.4.6.exe` (see "Building for
-Windows" below). It isn't signed, so Windows SmartScreen shows a warning:
-click *More info → Run anyway*.
+Windows" below). The installers are signed by Ian Packer. While the
+certificate is new, Windows SmartScreen may still show a warning for early
+downloads: check it names Ian Packer as the publisher, then click
+*More info → Run anyway*.
 
 On first start it shows a short *Getting started* note (also under *Help*).
 
