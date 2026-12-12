@@ -27,6 +27,12 @@
 #                    removal through the uninstaller - checking the PC's settings afterwards
 #                    match those recorded before setup, and the child's account
 #                    unlocked again.
+# Code signing (since 1.4.6): only when run by hand with "sign" ticked
+# (Actions > Windows build > Run workflow), never on a push.  Then the
+# windows and child-setup jobs run in the "signing" environment (its secrets
+# hold the SSL.com eSigner login) and windows\sign.ps1 signs
+# BlighterRestrictor.exe before Inno Setup packs it, and both Setup exes -
+# 3 signings.  The uninstallers are not signed.
 #
 # Copyright (C) 2026 Ways Property
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -40,10 +46,16 @@ name: Windows build
 on:
   push:
   workflow_dispatch:
+    inputs:
+      sign:
+        description: "Code-sign the app and both installers (uses 3 eSigner signings)"
+        type: boolean
+        default: false
 
 jobs:
   windows:
     runs-on: windows-latest
+    environment: ${{ inputs.sign && 'signing' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,9 +66,9 @@ jobs:
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-      - name: Build app and installer
+      - name: Build app
         shell: pwsh
-        run: powershell -ExecutionPolicy Bypass -File windows\build_windows.ps1
+        run: powershell -ExecutionPolicy Bypass -File windows\build_windows.ps1 -NoInstaller
       - name: Self-test the built exe
         shell: pwsh
         run: |
@@ -67,6 +79,37 @@ jobs:
           if (-not $done) { $p.Kill(); throw "exe did not exit" }
           if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
           Write-Host "Self-test passed"
+      - name: Install SSL.com CodeSignTool
+        if: ${{ inputs.sign }}
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: --version
+          environment_name: PROD
+      - name: Sign the app exe
+        if: ${{ inputs.sign }}
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: pwsh windows\sign.ps1 dist\BlighterRestrictor\BlighterRestrictor.exe
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path parent\blighter_parent\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$ver" windows\installer.iss
+          if ($LASTEXITCODE) { throw "Inno Setup failed" }
+      - name: Sign the installer
+        if: ${{ inputs.sign }}
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: pwsh windows\sign.ps1 (Get-ChildItem dist\BlighterRestrictor-Setup-*.exe).FullName
       - uses: actions/upload-artifact@v4
         with:
           name: BlighterRestrictor-Windows
@@ -92,6 +135,7 @@ jobs:
   child-setup:
     needs: child-package
     runs-on: windows-latest
+    environment: ${{ inputs.sign && 'signing' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -116,6 +160,21 @@ jobs:
           & $iscc "/DAppVersion=$ver" windows\child-installer.iss
           if ($LASTEXITCODE) { throw "Inno Setup failed" }
           Get-ChildItem dist
+      - name: Install SSL.com CodeSignTool
+        if: ${{ inputs.sign }}
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: --version
+          environment_name: PROD
+      - name: Sign the child installer
+        if: ${{ inputs.sign }}
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: pwsh windows\sign.ps1 (Get-ChildItem dist\BlighterChild-Setup-*.exe).FullName
       - uses: actions/upload-artifact@v4
         with:
           name: BlighterChild-Windows-Setup

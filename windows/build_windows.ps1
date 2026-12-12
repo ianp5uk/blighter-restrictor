@@ -8,7 +8,9 @@
 # Requirements: Python 3.11+ from python.org ("py" launcher), and optionally
 # Inno Setup 6 (https://jrsoftware.org/isdl.php) for the installer.
 # Usage (PowerShell, in the project folder):
-#   powershell -ExecutionPolicy Bypass -File windows\build_windows.ps1
+#   powershell -ExecutionPolicy Bypass -File windows\build_windows.ps1 [-NoInstaller]
+# -NoInstaller stops after the app (the GitHub build uses it so the app exe
+# can be code-signed before Inno Setup packs it; see windows\sign.ps1).
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -18,6 +20,7 @@
 # any later version.  It is distributed WITHOUT ANY WARRANTY; see the
 # LICENSE file or <https://www.gnu.org/licenses/> for details.
 # -----------------------------------------------------------------------------
+param([switch]$NoInstaller)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root
@@ -87,7 +90,9 @@ if ($LASTEXITCODE) { throw "collecting licence files failed" }
 Remove-Item collect_licences.py -Force
 
 $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-if (Test-Path $iscc) {
+if ($NoInstaller) {
+    Write-Host "App built: dist\BlighterRestrictor\BlighterRestrictor.exe (installer skipped)"
+} elseif (Test-Path $iscc) {
     & $iscc "/DAppVersion=$ver" windows\installer.iss
     if ($LASTEXITCODE) { throw "Inno Setup failed" }
     Write-Host "Installer: dist\BlighterRestrictor-Setup-$ver.exe"
