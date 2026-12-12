@@ -13,7 +13,7 @@ The parent app (Linux or Windows) connects to each child's PC over the home netw
 apply rules (filters) to determine what your child can access. You can see which websites
 they visit and you can schedule access times or log them out and shutdown their PC.
 
-![Blighter Restrictor Image](blighter-restrictor.png "Blighter Restrictor")
+![Blighter Restrictor Image](Controls_V1.4.6.png "Blighter Restrictor")
 
 ## Support this project
 
