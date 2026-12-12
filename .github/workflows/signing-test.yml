@@ -1,0 +1,91 @@
+# -----------------------------------------------------------------------------
+# Blighter Restrictor - code-signing test (SSL.com eSigner).
+#
+# Purpose: prove the eSigner set-up works before the release workflow relies
+# on it.  Run by hand only (Actions > Signing test > Run workflow), on main,
+# in the "signing" environment that holds the four secrets (ES_USERNAME,
+# ES_PASSWORD, ES_CREDENTIAL_ID, ES_TOTP_SECRET).
+#   1. credential_info - checks the login and the credential ID (no signing used)
+#   2. optionally signs ONE file - a copy of the child installer from a
+#      chosen build run - which uses one of the month's signings, and checks
+#      the signature with signtool verify.  The signed copy is kept as an
+#      artifact for a few days; it is not published.
+# The SSL.com action is pinned to a commit (v1.3.2) so it can't change
+# underneath us.
+#
+# Copyright (C) 2026 Ian Packer
+# SPDX-License-Identifier: GPL-3.0-or-later
+# -----------------------------------------------------------------------------
+name: Signing test
+
+on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: "Also sign one test file (uses 1 signing)"
+        type: boolean
+        default: false
+      run_id:
+        description: "Build run to take BlighterChild-Setup from"
+        default: "48614328392"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    environment: signing
+    steps:
+      - name: Check the eSigner login and credential (no signing used)
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: credential_info
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          credential_id: ${{ secrets.ES_CREDENTIAL_ID }}
+          environment_name: PROD
+
+      - name: Fetch the child installer to sign
+        if: inputs.sign
+        uses: actions/download-artifact@v4
+        with:
+          name: BlighterChild-Windows-Setup
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: unsigned
+
+      - name: Sign it
+        if: inputs.sign
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: batch_sign
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          credential_id: ${{ secrets.ES_CREDENTIAL_ID }}
+          totp_secret: ${{ secrets.ES_TOTP_SECRET }}
+          dir_path: ${{ github.workspace }}\unsigned
+          output_path: ${{ github.workspace }}\signed
+          malware_block: false
+          environment_name: PROD
+
+      - name: Verify the signature
+        if: inputs.sign
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem signed -Filter *.exe -Recurse | Select-Object -First 1
+          if (-not $f) { throw "no signed file produced" }
+          $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          & $st.FullName verify /pa /v $f.FullName
+          if ($LASTEXITCODE -ne 0) { throw "signtool verify failed" }
+          $sig = Get-AuthenticodeSignature $f.FullName
+          Write-Host "Status: $($sig.Status)  Signer: $($sig.SignerCertificate.Subject)  Timestamp: $($sig.TimeStamperCertificate.Subject)"
+
+      - name: Keep the signed copy (not published)
+        if: inputs.sign
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-test
+          path: signed
+          retention-days: 5
