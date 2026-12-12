@@ -11,7 +11,7 @@
 #      the signature with signtool verify.  The signed copy is kept as an
 #      artifact for a few days; it is not published.
 # The SSL.com action is pinned to a commit (v1.3.2) so it can't change
-# underneath us.
+# underneath us; it only installs CodeSignTool, which is then run directly.
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -69,19 +69,27 @@ jobs:
           github-token: ${{ github.token }}
           path: unsigned
 
+      # Run directly too: the action builds one cmd.exe line, and its
+      # quoting breaks on passwords with some characters.
       - name: Sign it
         if: inputs.sign
-        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
-        with:
-          command: batch_sign
-          username: ${{ secrets.ES_USERNAME }}
-          password: ${{ secrets.ES_PASSWORD }}
-          credential_id: ${{ secrets.ES_CREDENTIAL_ID }}
-          totp_secret: ${{ secrets.ES_TOTP_SECRET }}
-          dir_path: ${{ github.workspace }}\unsigned
-          output_path: ${{ github.workspace }}\signed
-          malware_block: false
-          environment_name: PROD
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: |
+          $f = Get-ChildItem "$env:GITHUB_WORKSPACE\unsigned" -Filter *.exe -Recurse | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\signed" | Out-Null
+          Set-Location $env:CODE_SIGN_TOOL_PATH
+          $java = Join-Path $env:JAVA_HOME "bin\java.exe"
+          $jar = Get-ChildItem jar\code_sign_tool-*.jar | Select-Object -First 1
+          $out = & $java -jar $jar.FullName sign "-username=$env:ES_USERNAME" "-password=$env:ES_PASSWORD" `
+                   "-credential_id=$env:ES_CREDENTIAL_ID" "-totp_secret=$env:ES_TOTP_SECRET" `
+                   "-input_file_path=$($f.FullName)" "-output_dir_path=$env:GITHUB_WORKSPACE\signed" 2>&1
+          $out | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0 -or ($out -join "`n") -match "Error|error|Missing|invalid") { throw "signing failed" }
 
       - name: Verify the signature
         if: inputs.sign
