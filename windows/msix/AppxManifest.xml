@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Blighter Restrictor - MSIX package manifest (since 1.4.7).
+  Purpose: describes the parent app to Windows when it is packaged as an
+  MSIX for the Microsoft Store (windows\build_msix.ps1 fills in the @...@
+  values and packs dist\BlighterRestrictor with makeappx).  The app is an
+  ordinary desktop program, so it runs with full trust (runFullTrust); its
+  settings in %APPDATA% are kept in the package's own private copy.
+  Identity Name and Publisher must match the values Partner Center gives
+  the app: until the Store account exists the build uses placeholders.
+  Copyright (C) 2026 Ian Packer
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap rescap">
+  <Identity Name="@IDENTITY_NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Blighter Restrictor</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_DISPLAY@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-gb" />
+  </Resources>
+  <Applications>
+    <Application Id="BlighterRestrictor" Executable="BlighterRestrictor.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Blighter Restrictor"
+                          Description="Monitor and restrict children's web access on their Windows and Ubuntu PCs"
+                          BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png" />
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

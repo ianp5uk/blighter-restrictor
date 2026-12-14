@@ -34,7 +34,9 @@
 # that would stop activity being collected.)
 # First run (no children yet): a short "Getting started" message - install
 # this app first, then the child component on the child's PC, then Add.
-# Help > Getting started shows it again.
+# Help > Getting started shows it again; both say where to download the
+# child component (software.sumtrol.uk/blighter-restrictor, since 1.4.7).
+# Help > Documentation opens the documentation page on that site.
 # Help > About shows the version, licence and donation links (Ko-fi, GitHub
 # Sponsors).
 # Text size: View > Larger / Smaller / Normal text (Ctrl +, Ctrl -, Ctrl 0),
@@ -66,8 +68,9 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QSize, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap
+from PySide6.QtCore import QSize, Qt, QThreadPool, QTimer, QUrl, Signal
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QKeySequence,
+                           QPainter, QPixmap)
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QSplitter,
@@ -87,12 +90,16 @@ from .shared import domains
 from .workers import busy_signal, run_bg
 
 ICON_PATH = os.path.join(os.path.dirname(__file__), "icon.svg")
+SITE_URL = "https://software.sumtrol.uk/blighter-restrictor/"          # downloads, incl. the child component
+DOCS_URL = "https://software.sumtrol.uk/blighter-restrictor/documentation/"
 GETTING_STARTED = (
     "<b>Getting started</b><br><br>"
     "1.  Install this app (Blighter Restrictor) on <b>your own</b> PC - done.<br>"
-    "2.  On the child's PC, signed in as a parent (administrator), install the Blighter "
+    "2.  On the child's PC, signed in as a parent (administrator), install the free Blighter "
     "child component: <b>BlighterChild-Setup</b> on Windows, or the <b>blighter-child</b> "
-    "package and <b>sudo blighter-setup &lt;child's username&gt;</b> on Ubuntu.<br>"
+    "package and <b>sudo blighter-setup &lt;child's username&gt;</b> on Ubuntu.  Download it from "
+    f"<a href='{SITE_URL}'>software.sumtrol.uk/blighter-restrictor</a> (on the child's PC, or "
+    "copy it there).<br>"
     "3.  At the end it shows an address, the child's username and the admin login.  Back here, "
     "press <b>Add</b> and enter them.<br><br>"
     "That is all: you do not need to change any router settings.  If the child's PC gets a "
@@ -293,6 +300,9 @@ class MainWindow(QMainWindow):
         start = QAction("&Getting started", self)
         start.triggered.connect(lambda: QMessageBox.information(self, "Getting started", GETTING_STARTED))
         h.addAction(start)
+        docs = QAction("&Documentation", self)
+        docs.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(DOCS_URL)))
+        h.addAction(docs)
         about = QAction("&About", self)
         about.triggered.connect(self._about)
         h.addAction(about)

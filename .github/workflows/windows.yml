@@ -4,7 +4,10 @@
 #   windows        - build BlighterRestrictor.exe with PyInstaller and the
 #                    BlighterRestrictor-Setup-<ver>.exe installer with Inno
 #                    Setup, check the exe starts (--self-test), keep the
-#                    installer as a downloadable artifact
+#                    installer as a downloadable artifact; since 1.4.7 also
+#                    the unsigned MSIX for the Microsoft Store
+#                    (windows\build_msix.ps1), checked by registering its
+#                    layout in Developer Mode and starting the app
 #   child-package  - run the login times and Controls tests
 #                    (tests/test_lockout.py, tests/test_controls.py) and
 #                    build blighter-child-windows-<ver>.zip (on Linux)
@@ -94,6 +97,24 @@ jobs:
           ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
           ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
         run: pwsh windows\sign.ps1 dist\BlighterRestrictor\BlighterRestrictor.exe
+      - name: Build MSIX (Microsoft Store package, unsigned)
+        shell: pwsh
+        run: pwsh windows\build_msix.ps1
+      - name: Try the MSIX layout (Developer Mode, no signature needed)
+        shell: pwsh
+        run: |
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1 | Out-Null
+          Add-AppxPackage -Register (Resolve-Path dist\msix-layout\AppxManifest.xml).Path
+          $pkg = Get-AppxPackage -Name IanPacker.BlighterRestrictor
+          if (-not $pkg) { throw "MSIX layout did not register" }
+          Write-Host "Registered $($pkg.PackageFullName)"
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!BlighterRestrictor"
+          Start-Sleep 15
+          $p = Get-Process BlighterRestrictor -ErrorAction SilentlyContinue
+          if (-not $p) { throw "the packaged app did not start" }
+          Write-Host "OK: packaged app started ($($p.Count) process(es))"
+          $p | Stop-Process -Force
+          Remove-AppxPackage $pkg.PackageFullName
       - name: Build installer
         shell: pwsh
         run: |
@@ -113,7 +134,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: BlighterRestrictor-Windows
-          path: dist/BlighterRestrictor-Setup-*.exe
+          path: |
+            dist/BlighterRestrictor-Setup-*.exe
+            dist/BlighterRestrictor-*.msix
           if-no-files-found: error
 
   child-package:
