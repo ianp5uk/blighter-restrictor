@@ -36,7 +36,8 @@
 # this app first, then the child component on the child's PC, then Add.
 # Help > Getting started shows it again; both say where to download the
 # child component (software.sumtrol.uk/blighter-restrictor, since 1.4.7).
-# Help > Documentation opens the documentation page on that site.
+# Help > Documentation and Help > Privacy policy (since 1.4.7) open those
+# pages on that site in the browser.
 # Help > About shows the version, licence and donation links (Ko-fi, GitHub
 # Sponsors).
 # Text size: View > Larger / Smaller / Normal text (Ctrl +, Ctrl -, Ctrl 0),
@@ -92,6 +93,7 @@ from .workers import busy_signal, run_bg
 ICON_PATH = os.path.join(os.path.dirname(__file__), "icon.svg")
 SITE_URL = "https://software.sumtrol.uk/blighter-restrictor/"          # downloads, incl. the child component
 DOCS_URL = "https://software.sumtrol.uk/blighter-restrictor/documentation/"
+PRIVACY_URL = "https://software.sumtrol.uk/blighter-restrictor/privacy/"
 GETTING_STARTED = (
     "<b>Getting started</b><br><br>"
     "1.  Install this app (Blighter Restrictor) on <b>your own</b> PC - done.<br>"
@@ -303,6 +305,9 @@ class MainWindow(QMainWindow):
         docs = QAction("&Documentation", self)
         docs.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(DOCS_URL)))
         h.addAction(docs)
+        privacy = QAction("&Privacy policy", self)
+        privacy.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(PRIVACY_URL)))
+        h.addAction(privacy)
         about = QAction("&About", self)
         about.triggered.connect(self._about)
         h.addAction(about)

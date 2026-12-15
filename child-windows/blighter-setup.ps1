@@ -47,6 +47,10 @@
 # proxy and browser settings, network types, and - if setup added them -
 # deletes the blighter account and stops and uninstalls OpenSSH Server and
 # Squid (it asks first; the defaults are "yes"), then deletes its own folder.
+# Since 1.4.7, when Squid stays (installed before Blighter, or kept) it asks
+# whether to delete Squid's activity log (default yes), and a squid.conf
+# changed since Blighter wrote it is kept as squid.conf.blighter-removed-<date>
+# before the earlier one is put back.
 # Blighter's banner lines are always taken out of sshd_config.  The SSH
 # server and its firewall rule come near the end (since 1.4.1), after
 # everything else.  Run over SSH (since 1.4.1), it warns that the connection
@@ -107,7 +111,7 @@ $ErrorActionPreference = "Stop"
 # Progress bars are hidden (they flash on and off and look like a fault);
 # slow steps print their own "still working" lines instead.
 $ProgressPreference    = "SilentlyContinue"
-$Version   = "1.4.6"
+$Version   = "1.4.7"
 $Admin     = "blighter"
 $Dest      = Join-Path $env:ProgramData "BlighterChild"
 $Src       = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -427,7 +431,21 @@ if ($Remove) {
         $conf = Join-Path $root "etc\squid\squid.conf"
         $backup = Get-ChildItem (Join-Path $root "etc\squid") -Filter "squid.conf.pre-blighter-*" -ErrorAction SilentlyContinue |
                   Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($backup) { Copy-Item $backup.FullName $conf -Force; Write-Host "Restored $($backup.Name) -> squid.conf" }
+        if ($backup) {
+            # Since 1.4.7: a squid.conf changed since Blighter wrote it is kept
+            # as squid.conf.blighter-removed-<date> before the old one goes back.
+            $ours = Join-Path $Dest "squid.conf"
+            if ((Test-Path $conf) -and (Test-Path $ours)) {
+                $now = (Get-Content $conf -Raw) -replace "`r`n", "`n"
+                $tmpl = (Get-Content $ours -Raw) -replace "`r`n", "`n"
+                if ($now -ne $tmpl) {
+                    $kept = "$conf.blighter-removed-" + (Get-Date -Format "yyyyMMdd-HHmmss")
+                    Copy-Item $conf $kept -Force
+                    Warn "squid.conf had been changed since Blighter wrote it.  The changed file is kept as $kept"
+                }
+            }
+            Copy-Item $backup.FullName $conf -Force; Write-Host "Restored $($backup.Name) -> squid.conf"
+        }
         $installedBySetup = -not ($pre -and $pre.squid_installed)
         if ($pre -and -not $pre.squid_installed -and (Ask "Squid was installed by Blighter setup.  Uninstall it?" "y")) {
             Stop-Service squidsrv -Force -ErrorAction SilentlyContinue
@@ -438,6 +456,14 @@ if ($Remove) {
             }
             if (Test-Path $root) { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
         } else {
+            # Since 1.4.7: Squid stays, so offer to delete its activity log.
+            if (Ask "Delete Squid's activity log (it includes the child's web activity)?" "y") {
+                Stop-Service squidsrv -Force -ErrorAction SilentlyContinue
+                Get-ChildItem (Join-Path $root "var\log\squid") -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -like "access.log*" -or $_.Name -like "cache.log*" } |
+                    Remove-Item -Force -ErrorAction SilentlyContinue
+                Write-Host "Squid's activity log deleted."
+            }
             Restart-Service squidsrv -ErrorAction SilentlyContinue
             if ($installedBySetup) { Write-Host "Squid for Windows is still installed (remove 'Squid' in Settings > Apps if you wish)." }
             else { Write-Host "Squid was installed before setup - left installed with its previous squid.conf." }

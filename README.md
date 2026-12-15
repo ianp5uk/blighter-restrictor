@@ -5,7 +5,7 @@ component (Ubuntu or Windows PCs), day-to-day use, limits, and how to
 build the packages (Linux and Windows).
 -->
 
-# Blighter Restrictor 1.4.6
+# Blighter Restrictor 1.4.7
 
 ## WHat is it?
 Monitor and restrict your children's web access on their Linux or Windows 10/11 PCs.
@@ -145,10 +145,10 @@ On the child's machine:
 
 ## 1. Install the parent app (first)
 
-**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.6_all.deb`, then start
+**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.7_all.deb`, then start
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor`).
 
-**Windows:** run `BlighterRestrictor-Setup-1.4.6.exe` (see "Building for
+**Windows:** run `BlighterRestrictor-Setup-1.4.7.exe` (see "Building for
 Windows" below). The installers are signed by Ian Packer. While the
 certificate is new, Windows SmartScreen may still show a warning for early
 downloads: check it names Ian Packer as the publisher, then click
@@ -163,7 +163,7 @@ should ideally **not** be an administrator. The builds targeted Debian
 style Linux and have been tested on Ubuntu 26.04
 
 ```bash
-sudo apt install ./blighter-child_1.4.6_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.7_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 
@@ -200,6 +200,13 @@ Notes:
   `--replace-squid` to skip the question).  The old `squid.conf` is saved and put
   back on removal.
 * To undo everything: `sudo blighter-setup --remove` (or `sudo apt remove blighter-child`).
+  Since 1.4.7, if Squid was installed for Blighter, `--remove` offers to remove
+  Squid and its activity log too (default yes; Blighter's package goes with it).
+  `apt remove blighter-child` deletes the activity log and shows the command to
+  remove Squid. A Squid that was there before Blighter is never removed; only
+  its activity log is offered for deletion. If `squid.conf` was changed after
+  Blighter wrote it, the changed file is kept as
+  `squid.conf.blighter-removed-<date>` before the earlier one is put back.
 
 ## 2b. Set up a child's Windows 10/11 PC
 
@@ -208,7 +215,7 @@ administrator account** on the child's PC, not the child's account.
 
 1. Install the parent app on your own PC first (section 1). The installer's
    first page asks you to confirm this.
-2. Copy `BlighterChild-Setup-1.4.6.exe` to the child's PC.
+2. Copy `BlighterChild-Setup-1.4.7.exe` to the child's PC.
 3. Double-click the setup exe and follow the directions.
 4. It may take a while on some steps, do not give up unless sure it's failed.
 5. Pick the child's account from the list, then
@@ -330,7 +337,10 @@ Notes for Windows:
     profile, stops, disables and uninstalls OpenSSH Server, uninstalls Squid,
     and deletes `C:\ProgramData\BlighterChild`. It asks before each; the
     default answer is yes. Anything that was there before setup is left as it
-    was.
+    was. When Squid stays (it was there before setup, or you kept it), it
+    asks whether to delete Squid's activity log (since 1.4.7; default yes), and
+    a `squid.conf` changed after Blighter wrote it is kept as
+    `squid.conf.blighter-removed-<date>` before the earlier one is put back.
   * If anything still behaves differently, use System Restore and pick
     *Before Blighter Restrictor*.
 * Emergency fix if the scripts are missing. In an administrator PowerShell, run
@@ -500,6 +510,13 @@ children and passwords, so on a second parent PC add the children again.
 * Windows: the Windows component is checked automatically on GitHub's Windows Server
   machines & my own family's. It won't catch every problem as everyone's environment
   is a little different.
+
+## Privacy
+
+Blighter Restrictor sends nothing to the developer or anyone else; everything
+stays on your own PCs. See [PRIVACY.md](PRIVACY.md) (also at
+<https://software.sumtrol.uk/blighter-restrictor/privacy/> and in the app under
+Help → Privacy policy).
 
 ## Licence
 

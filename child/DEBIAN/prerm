@@ -1,6 +1,10 @@
 #!/bin/sh
 # Blighter Restrictor child package - pre-removal.
-# Purpose: on uninstall (not upgrade) undo the firewall, proxy lock and sudo rule.
+# Purpose: on uninstall (not upgrade) undo the firewall, proxy lock and sudo
+# rule, put back the earlier squid.conf and delete Squid's activity log
+# (blighter-setup --remove --yes).  Skipped when blighter-setup --remove is
+# itself removing this package (BLIGHTER_REMOVING=1), as it has done that.
+# Also deletes the helper's compiled Python files (__pycache__).
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
 # This program is free software: you can redistribute it and/or modify it
@@ -9,7 +13,11 @@
 # any later version.  It is distributed WITHOUT ANY WARRANTY; see the
 # LICENSE file or <https://www.gnu.org/licenses/> for details.
 set -e
-if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+if { [ "$1" = "remove" ] || [ "$1" = "purge" ]; } && [ -z "${BLIGHTER_REMOVING:-}" ]; then
     /usr/sbin/blighter-setup --remove --yes || true
+fi
+# Python's compiled copies, so that dpkg can remove the folder.
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    rm -rf /usr/lib/blighter-child/__pycache__
 fi
 exit 0

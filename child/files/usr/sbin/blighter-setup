@@ -38,7 +38,12 @@
 #                                                  SSH host keys are kept - only
 #                                                  missing ones are created
 #         sudo blighter-setup --password           change the blighter password
-#         sudo blighter-setup --remove [--yes]      undo everything
+#         sudo blighter-setup --remove [--yes]      undo everything; since 1.4.7
+#                                                  also offers to remove Squid
+#                                                  and its activity log when
+#                                                  Squid was installed for
+#                                                  Blighter (only the log when
+#                                                  Squid was there before)
 #         blighter-setup --banner                  (package upgrade) rewrite the
 #                                                  banner and the SSH drop-in
 #
@@ -90,13 +95,7 @@ remove_all() {
     rm -f "$DCONF_KEYS" "$DCONF_LOCKS" "$PROFILE_SH" "$SUDOERS" "$SSHD_DROPIN"
     rm -f "$APPS/discord.desktop" "$APPS/discord_discord.desktop"
     command -v dconf >/dev/null && dconf update || true
-    local backup
-    backup=$(ls -1t /etc/squid/squid.conf.pre-blighter-* 2>/dev/null | head -1 || true)
-    if [ -n "$backup" ]; then
-        cp -a "$backup" "$SQUID_CONF"
-        echo "Restored $backup -> $SQUID_CONF"
-        svc restart squid
-    fi
+    restore_squid_conf
     svc try-reload-or-restart ssh
     if id "$ADMIN" >/dev/null 2>&1; then
         if [ "$yes" = "yes" ]; then
@@ -107,7 +106,83 @@ remove_all() {
         fi
     fi
     rm -rf "$CONF_DIR"
-    echo "Done. Squid rule files in /etc/squid/blighter were left in place."
+    remove_squid "$yes"
+    echo "Done."
+}
+
+# Put back the squid.conf found before setup (since 1.4.7: a squid.conf
+# changed since Blighter wrote it is kept as squid.conf.blighter-removed-<date>
+# first, and the owner told).  The saved copies are deleted once restored.
+restore_squid_conf() {
+    local backup kept
+    backup=$(ls -1t /etc/squid/squid.conf.pre-blighter-* 2>/dev/null | head -1 || true)
+    [ -n "$backup" ] || return 0
+    if [ -f "$SQUID_CONF" ] && [ -f "$TEMPLATE" ] && ! cmp -s "$SQUID_CONF" "$TEMPLATE"; then
+        kept="$SQUID_CONF.blighter-removed-$(date +%Y%m%d-%H%M%S)"
+        cp -a "$SQUID_CONF" "$kept"
+        warn "squid.conf had been changed since Blighter wrote it.  The changed file is kept as $kept"
+    fi
+    cp -a "$backup" "$SQUID_CONF"
+    echo "Restored $backup -> $SQUID_CONF"
+    rm -f /etc/squid/squid.conf.pre-blighter-*
+    svc restart squid
+}
+
+# Since 1.4.7: Squid itself and its activity log.  Squid installed for
+# Blighter (apt marked it "automatic" when installing blighter-child) is
+# removed with its logs when asked (default yes).  During "apt remove
+# blighter-child" apt is busy, so the logs are deleted and the command to
+# remove Squid is shown instead.  A Squid that was there before Blighter is
+# never removed; only its activity log is offered for deletion.
+squid_ours() { [ "$(apt-mark showauto squid 2>/dev/null)" = squid ]; }
+pkg_installed() { [ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" = "install ok installed" ]; }
+delete_squid_logs() {
+    rm -rf /var/log/squid/access.log* /var/log/squid/cache.log* 2>/dev/null || true
+    echo "Squid's activity log deleted."
+}
+ask_yes() { # ask_yes <question> <yes|no for --yes>  - default answer yes
+    [ "$2" = yes ] && return 0
+    local a
+    read -r -p "$1 [Y/n] " a
+    [ -z "$a" ] || [[ "$a" =~ ^[Yy] ]]
+}
+remove_squid() {
+    local yes=$1 pkgs p
+    pkg_installed squid || return 0
+    if squid_ours; then
+        if [ -n "${DPKG_MAINTSCRIPT_NAME:-}" ]; then
+            svc stop squid
+            delete_squid_logs
+            rm -rf /etc/squid/blighter
+            echo "Squid was installed for Blighter.  Remove it with:"
+            echo "    sudo apt purge squid squid-common squid-langpack"
+        elif ask_yes "Squid was installed for Blighter.  Remove Squid and its activity log?" "$yes"; then
+            pkgs=""
+            for p in squid squid-common squid-langpack blighter-child; do
+                if pkg_installed "$p"; then pkgs="$pkgs $p"; fi
+            done
+            # blighter-child depends on Squid, so it goes too; its own removal
+            # step is skipped (this has just done it).
+            BLIGHTER_REMOVING=1 DEBIAN_FRONTEND=noninteractive apt-get purge -y $pkgs \
+                || warn "apt could not remove Squid - try: sudo apt purge$pkgs"
+            rm -rf /var/log/squid /var/spool/squid /etc/squid/blighter
+            rmdir /etc/squid 2>/dev/null || true
+            echo "Squid and its activity log removed."
+            echo "Other packages installed only for Blighter can be removed with: sudo apt autoremove"
+        else
+            rm -rf /etc/squid/blighter
+            echo "Squid kept (remove later with: sudo apt purge squid squid-common squid-langpack)."
+            if ask_yes "Delete Squid's activity log?" "$yes"; then delete_squid_logs; fi
+        fi
+    else
+        echo "Squid was installed before Blighter - left installed."
+        rm -rf /etc/squid/blighter
+        if ask_yes "Delete Squid's activity log (it includes the child's web activity)?" "$yes"; then
+            svc stop squid
+            delete_squid_logs
+            svc start squid
+        fi
+    fi
 }
 
 # The address to type into the parent app: the one used for the default
