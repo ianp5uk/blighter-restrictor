@@ -24,4 +24,5 @@
 - Install and setup VNC as view only by default, link to it from this app.
 - See inside encryption to ne able to block query strings. E.g., Google AI. SSL Bump.
 - Ability to send pop-up message to the child.
+- Warn if not RFC1918 netwrok
 
