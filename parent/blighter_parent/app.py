@@ -46,7 +46,7 @@
 # Since 1.4.2 the app's shield icon sits at the top right, over the menu
 # bar and the tab bar (BrandIcon; hidden if the window is too narrow).
 # SVG pictures (the shield; Linux check boxes) need Qt's SVG library.  Since
-# 1.4.7 it is loaded here (import of QtSvg) before any picture is drawn:
+# 1.4.7, on Windows only, it is loaded here (import of QtSvg) before any picture is drawn:
 # in the MSIX (Store) package Windows does not search PATH for DLLs, so
 # Qt's SVG add-ons could not find it and the shield silently went missing.
 # The log line "shield icon: ok" / "MISSING" records the result.
@@ -74,7 +74,11 @@ import os
 import sys
 import time
 
-from PySide6 import QtSvg  # noqa: F401  (loads Qt6Svg.dll for Qt's SVG add-ons - see above)
+if sys.platform.startswith("win"):
+    # Windows only (see above): Ubuntu packages QtSvg separately, and its
+    # system Qt finds the SVG library without help.
+    from PySide6 import QtSvg  # noqa: F401  (loads Qt6Svg.dll for Qt's SVG add-ons)
+
 from PySide6.QtCore import QSize, Qt, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QKeySequence,
                            QPainter, QPixmap)
