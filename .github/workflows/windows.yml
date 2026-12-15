@@ -105,7 +105,7 @@ jobs:
         run: |
           reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1 | Out-Null
           Add-AppxPackage -Register (Resolve-Path dist\msix-layout\AppxManifest.xml).Path
-          $pkg = Get-AppxPackage -Name IanPacker.BlighterRestrictor
+          $pkg = Get-AppxPackage -Name Sumtrol.BlighterRestrictor
           if (-not $pkg) { throw "MSIX layout did not register" }
           Write-Host "Registered $($pkg.PackageFullName)"
           Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!BlighterRestrictor"

@@ -11,7 +11,7 @@
 # (Developer Mode, then Add-AppxPackage -Register dist\msix-layout\AppxManifest.xml).
 # Identity: -IdentityName / -Publisher / -PublisherDisplay must be the
 # values from Partner Center (Product identity) for a Store upload; the
-# defaults are placeholders until the Store account exists.
+# defaults are those values (reserved 15 Dec 2026, publisher Sumtrol).
 # Usage:  pwsh windows\build_msix.ps1 [-IdentityName ...] [-Publisher ...] [-PublisherDisplay ...]
 #
 # Copyright (C) 2026 Ian Packer
@@ -23,9 +23,9 @@
 # LICENSE file or <https://www.gnu.org/licenses/> for details.
 # -----------------------------------------------------------------------------
 param(
-    [string]$IdentityName = "IanPacker.BlighterRestrictor",
-    [string]$Publisher = "CN=Ian Packer, O=Ian Packer, L=Okehampton, S=Devon, C=GB",
-    [string]$PublisherDisplay = "Ian Packer"
+    [string]$IdentityName = "Sumtrol.BlighterRestrictor",
+    [string]$Publisher = "CN=5D538A71-9585-44C2-A088-4261CBA73EEB",
+    [string]$PublisherDisplay = "Sumtrol"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
