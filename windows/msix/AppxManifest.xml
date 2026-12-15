@@ -4,10 +4,14 @@
   Purpose: describes the parent app to Windows when it is packaged as an
   MSIX for the Microsoft Store (windows\build_msix.ps1 fills in the @...@
   values and packs dist\BlighterRestrictor with makeappx).  The app is an
-  ordinary desktop program, so it runs with full trust (runFullTrust); its
-  settings in %APPDATA% are kept in the package's own private copy.
-  Identity Name and Publisher must match the values Partner Center gives
-  the app: until the Store account exists the build uses placeholders.
+  ordinary desktop program, so it runs with full trust (runFullTrust).  Its
+  settings: Windows redirects new files in %APPDATA% to the package's own
+  private copy, but an existing %APPDATA%\BlighterRestrictor (from the
+  Setup exe) is used and changed in place, so both copies then share it.
+  Identity Name and Publisher are the values Partner Center gave the app
+  (build_msix.ps1 defaults).  Icons: Assets\Square44x44Logo.targetsize-*
+  (16-48 px, with _altform-unplated copies for the taskbar, since 1.4.7) are
+  picked by Windows through resources.pri, which build_msix.ps1 makes.
   Copyright (C) 2026 Ian Packer
   SPDX-License-Identifier: GPL-3.0-or-later
 -->

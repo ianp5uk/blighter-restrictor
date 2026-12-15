@@ -6,7 +6,8 @@
 # Microsoft Store, alongside the usual Setup exe.  It copies the app folder
 # into a package layout (dist\msix-layout), adds windows\msix\Assets and the
 # manifest with its @...@ values filled in, and packs it with makeappx from
-# the Windows SDK.  The package is not signed here: the Store signs it after
+# the Windows SDK (after makepri builds resources.pri, the icon index).
+# The package is not signed here: the Store signs it after
 # certification.  The layout folder can be tried out without a signature
 # (Developer Mode, then Add-AppxPackage -Register dist\msix-layout\AppxManifest.xml).
 # Identity: -IdentityName / -Publisher / -PublisherDisplay must be the
@@ -54,6 +55,16 @@ Set-Content "$layout\AppxManifest.xml" $manifest -Encoding UTF8
 $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue |
             Sort-Object FullName | Select-Object -Last 1
 if (-not $makeappx) { throw "makeappx.exe not found - install the Windows 10/11 SDK" }
+
+# resources.pri: the index Windows uses to pick the right icon size (and the
+# unplated taskbar icons) from Assets.  Without it only the plain file
+# names are used and the taskbar shows the icon on a coloured square.
+$makepri = Join-Path (Split-Path $makeappx.FullName) "makepri.exe"
+$priConf = Join-Path $env:TEMP "blighter-priconfig.xml"
+& $makepri createconfig /cf $priConf /dq en-GB /pv 10.0.0 /o | Out-Null
+if ($LASTEXITCODE) { throw "makepri createconfig failed" }
+& $makepri new /pr $layout /cf $priConf /mn "$layout\AppxManifest.xml" /of "$layout\resources.pri" /o | Out-Null
+if ($LASTEXITCODE) { throw "makepri new failed" }
 $out = "dist\BlighterRestrictor-$ver.msix"
 & $makeappx.FullName pack /d $layout /p $out /o
 if ($LASTEXITCODE) { throw "makeappx failed" }

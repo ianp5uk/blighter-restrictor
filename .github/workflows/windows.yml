@@ -108,11 +108,21 @@ jobs:
           $pkg = Get-AppxPackage -Name Sumtrol.BlighterRestrictor
           if (-not $pkg) { throw "MSIX layout did not register" }
           Write-Host "Registered $($pkg.PackageFullName)"
+          Remove-Item "$env:APPDATA\BlighterRestrictor\blighter-restrictor.log" -ErrorAction SilentlyContinue   # earlier runs of the plain exe
           Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!BlighterRestrictor"
           Start-Sleep 15
           $p = Get-Process BlighterRestrictor -ErrorAction SilentlyContinue
           if (-not $p) { throw "the packaged app did not start" }
           Write-Host "OK: packaged app started ($($p.Count) process(es))"
+          # The shield (an SVG) must draw inside the package too (1.4.7 fix):
+          # the app logs "shield icon: ok" to its log in %APPDATA% - the real
+          # folder if it existed, otherwise the package's private copy.
+          $logs = @("$env:APPDATA\BlighterRestrictor\blighter-restrictor.log",
+                    "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\BlighterRestrictor\blighter-restrictor.log")
+          $line = $logs | Where-Object { Test-Path $_ } | ForEach-Object { Get-Content $_ } | Select-String "shield icon:" | Select-Object -Last 1
+          Write-Host "Packaged app log: $line"
+          if (-not $line -or "$line" -notmatch "shield icon: ok") { throw "the shield icon did not draw in the packaged app" }
+          if (-not (Test-Path dist\msix-layout\resources.pri)) { throw "resources.pri missing" }
           $p | Stop-Process -Force
           Remove-AppxPackage $pkg.PackageFullName
       - name: Build installer
