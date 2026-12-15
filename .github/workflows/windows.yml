@@ -108,7 +108,7 @@ jobs:
           $pkg = Get-AppxPackage -Name Sumtrol.BlighterRestrictor
           if (-not $pkg) { throw "MSIX layout did not register" }
           Write-Host "Registered $($pkg.PackageFullName)"
-          Remove-Item "$env:APPDATA\BlighterRestrictor\blighter-restrictor.log" -ErrorAction SilentlyContinue   # earlier runs of the plain exe
+          Remove-Item "$env:APPDATA\BlighterRestrictor\*.log" -ErrorAction SilentlyContinue   # left by the plain exe's self-test
           Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!BlighterRestrictor"
           Start-Sleep 15
           $p = Get-Process BlighterRestrictor -ErrorAction SilentlyContinue
