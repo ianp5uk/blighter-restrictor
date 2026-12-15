@@ -117,9 +117,10 @@ jobs:
           # The shield (an SVG) must draw inside the package too (1.4.7 fix):
           # the app logs "shield icon: ok" to its log in %APPDATA% - the real
           # folder if it existed, otherwise the package's private copy.
-          $logs = @("$env:APPDATA\BlighterRestrictor\blighter-restrictor.log",
-                    "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\BlighterRestrictor\blighter-restrictor.log")
-          $line = $logs | Where-Object { Test-Path $_ } | ForEach-Object { Get-Content $_ } | Select-String "shield icon:" | Select-Object -Last 1
+          $roots = @("$env:APPDATA\BlighterRestrictor", "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)")
+          $found = $roots | Where-Object { Test-Path $_ } | ForEach-Object { Get-ChildItem $_ -Recurse -File -Filter *.log -ErrorAction SilentlyContinue }
+          $found | ForEach-Object { Write-Host "log file: $($_.FullName)" }
+          $line = $found | ForEach-Object { Get-Content $_.FullName } | Select-String "shield icon:" | Select-Object -Last 1
           Write-Host "Packaged app log: $line"
           if (-not $line -or "$line" -notmatch "shield icon: ok") { throw "the shield icon did not draw in the packaged app" }
           if (-not (Test-Path dist\msix-layout\resources.pri)) { throw "resources.pri missing" }
