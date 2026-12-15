@@ -53,7 +53,8 @@ what a CLI is, don't worry just do it the simple way.
 
 The app has 2 parts; a child app (server) and a parent app (client / interface).
 You install the parent app first on your PC and the child component next on their PC.
-There are apps for both Winwdows (10/11) & Linux (Debian package). You can work cross
+There are apps for both Windows (10/11) & Linux (Ubuntu 26.04; other Debian-based
+systems may work but aren't tested). You can work cross
 platform. I.e., Linux parent - Windows child and vice versa.
 
 ## Windows Install
@@ -159,8 +160,8 @@ On first start it shows a short *Getting started* note (also under *Help*).
 ## 2a. Set up a child's Linux PC
 
 Do this as an administrator on the child's PC. The child's own account
-should ideally **not** be an administrator. The builds targeted Debian
-style Linux and have been tested on Ubuntu 26.04
+should ideally **not** be an administrator. Supported: Ubuntu 26.04.
+Other Debian-based systems may work but aren't tested.
 
 ```bash
 sudo apt install ./blighter-child_1.4.7_all.deb     # also installs squid, openssh-server, nftables if missing
