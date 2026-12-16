@@ -26,4 +26,5 @@
 - Ability to send pop-up message to the child.
 - Warn if not RFC1918 network
 - One Windows installer, user chooses child or parent app.
+- Create a donations page on website for free one.
 
