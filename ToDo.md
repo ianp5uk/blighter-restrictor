@@ -5,6 +5,10 @@
 ### Bugs
 
 ### Minor Improvements
+- Allow resizing by grabbing anywhere on a column line
+- Reset as much as possible/safe on uninstall - leave system clock on child
+- Allow SmartScreen warnings through child firewall
+- Fix HighDPI warning from WACK
 
 ### Commercial / Marketing Work
 
