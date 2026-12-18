@@ -57,7 +57,8 @@ from . import discovery
 
 HELPER = "/usr/sbin/blighter-apply"
 WIN_HELPER = r"C:\ProgramData\BlighterChild\blighter-apply.cmd"
-_SAFE_ARG = re.compile(r"^[A-Za-z0-9_:-]{1,32}$")   # ":" for "extend HH:MM" (1.4.0)
+_SAFE_ARG = re.compile(r"^[A-Za-z0-9_.:-]{1,32}$")   # ":" for "extend HH:MM" (1.4.0);
+# "." for clock-set's decimal time (1.4.8 - without it a Windows child's clock was never set)
 
 
 # Helper commands that change the PC; the app waits for these when closing.

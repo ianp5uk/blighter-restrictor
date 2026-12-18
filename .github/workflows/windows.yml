@@ -521,6 +521,16 @@ jobs:
           res = r.apply('block-all-allow-some', ['.example.com'], [])
           print('apply:', res)
           assert res['ok']
+          # PC clock through the parent's own Windows command path (1.4.8: the
+          # decimal time used to be refused before it reached the child).
+          import subprocess
+          tzw = subprocess.run(['tzutil', '/g'], capture_output=True, text=True).stdout.strip()
+          res = r.clock_align(True, 'Etc/UTC', tzw); print('clock_align on:', res.get('message'))
+          assert res['ok'], res
+          res = r.clock_set(time.time()); print('clock_set:', res.get('message'))
+          assert res['ok'], res
+          res = r.clock_align(False); print('clock_align off:', res.get('message'))
+          assert res['ok'], res
           print(r.log(5))
           s = r.log_start(5); print('log_start:', s['ino'], s['offset'], len(s['lines']))
           n = r.log_next(s['ino'], s['offset']); print('log_next:', len(n['lines']), n['more'])
