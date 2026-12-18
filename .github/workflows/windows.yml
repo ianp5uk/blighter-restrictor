@@ -7,7 +7,10 @@
 #                    installer as a downloadable artifact; since 1.4.7 also
 #                    the unsigned MSIX for the Microsoft Store
 #                    (windows\build_msix.ps1), checked by registering its
-#                    layout in Developer Mode and starting the app
+#                    layout in Developer Mode and starting the app; when
+#                    run by hand (release builds) also Microsoft's Windows
+#                    App Certification Kit on it (windows\wack_msix.ps1,
+#                    report kept as the MSIX-WACK-report artifact)
 #   child-package  - run the login times and Controls tests
 #                    (tests/test_lockout.py, tests/test_controls.py) and
 #                    build blighter-child-windows-<ver>.zip (on Linux)
@@ -126,6 +129,21 @@ jobs:
           if (-not (Test-Path dist\msix-layout\resources.pri)) { throw "resources.pri missing" }
           $p | Stop-Process -Force
           Remove-AppxPackage $pkg.PackageFullName
+      - name: Windows App Certification Kit on the MSIX (release builds)
+        # Only when run by hand (release builds), as it takes several minutes.
+        # A WACK failure shows as a failed step but does not stop the build;
+        # the report is kept as the "MSIX-WACK-report" artifact.
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        continue-on-error: true
+        shell: pwsh
+        run: pwsh windows\wack_msix.ps1
+      - name: Keep the WACK report
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSIX-WACK-report
+          path: dist/wack/wack-report.xml
+          if-no-files-found: warn
       - name: Build installer
         shell: pwsh
         run: |
