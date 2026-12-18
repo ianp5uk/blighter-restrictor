@@ -65,13 +65,14 @@ On your machine:
 On the child's machine:
 - If they have an account / login on their PC check if it is has admin rights. If it does
   be aware that means they can switch the app off or remove it. If they are not clued up,
-  and do it badly this "might" cause problems with the PC.
+  and try it badly this "might" cause problems with the PC. 
 
   READ TO THE END!!!!
 - I advise downgrading them to an account without admin rights. If you don't know how, ask your friendly AI assuming
   they haven't taken over the world and enslaved us yet (Just joking Claude)! 
 - **You MUST create or have your own admin account before doing this, otherwise you may lose admin control and
   recovery will be painful.**
+- This might mean you have to attend to enter the password for the endless game updates!
 
 - Signed into your admin account, run the child setup exe file. It will ask some questions such as the 
   name of the account (your child's) that you want to restrict.
