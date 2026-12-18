@@ -1,0 +1,76 @@
+BLIGHTER RESTRICTOR - MICROSOFT STORE LISTING (paste-ready, plain text)
+Based on Ian's edit of 16 Dec 2026. Store fields are plain text: bold and underline don't show, so emphasis is in the wording.
+
+==================== DESCRIPTION ====================
+Blighter Restrictor lets you choose which websites your children's PCs can reach, see which sites they visit, and set when they can use them, all from your own PC on your home network.
+
+This app is the parent's side of Blighter Restrictor. It manages children's Windows 10/11 or Ubuntu 26.04 PCs on your home network. EACH CHILD'S PC NEEDS THE FREE BLIGHTER CHILD COMPONENT, installed by a parent from https://software.sumtrol.uk/blighter-restrictor/. This app does nothing on its own. All of it is open source and can be viewed at https://github.com/ianp5uk/blighter-restrictor
+
+Filters. Block chosen sites, or block everything except the sites you allow. Both lists are kept for each child, so you can switch between them. Filtering is by site name and also works when the child's PC is away from home.
+
+Activity. See the sites each child has visited, when, and whether they were allowed or blocked. Secure (https) sites are shown by name only; pages and their contents are never seen.
+
+Controls. Switch a child's PC to Filtered, Block all or Open all. Set daily login times, with warnings before the end. Log the child out, or restart or shut down their PC, with optional warnings first. Keep the child's PC clock right, so login times can't be dodged by changing it.
+
+Simple to connect. No router settings or fixed addresses are needed. Setup on the child's PC shows an address to enter here, and Find PCs lists the child PCs on your network. If a PC's address changes, the app finds it again by itself.
+
+Private. Everything stays on your own PCs and your home network. Nothing is sent to the developer or anyone else. There are no accounts, adverts or tracking. See the privacy policy.
+
+Windows or Ubuntu. The parent and child PCs can be any mix of Windows and Ubuntu.
+
+This is the free edition. It suits most children; a determined child who is an administrator on their own PC can get around any filter, so give children standard accounts.
+
+==================== SHORT DESCRIPTION ====================
+Choose which websites your children's PCs can reach, see the sites they visit and set login times, from your own PC. Needs the free Blighter child component on each child's PC.
+
+==================== PRODUCT FEATURES (one per box) ====================
+Block chosen websites, or allow only the sites you choose
+See each child's visited sites, allowed or blocked
+Limit login times with warnings before the end
+Log out, restart or shut down a child's PC, with optional warnings
+Filtered, Block all or Open all at one click
+Keeps the child's PC clock right
+Finds child PCs on your home network; no router settings needed
+Works with Windows 10/11 and Ubuntu 26.04 child PCs
+Nothing sent to the developer: no accounts, adverts or tracking
+
+==================== SEARCH TERMS (one per box) ====================
+parental control
+website blocker
+web filter
+screen time
+child safety
+internet filter
+family safety
+
+==================== OTHER FIELDS ====================
+Privacy policy URL: https://software.sumtrol.uk/blighter-restrictor/privacy/
+Website: https://software.sumtrol.uk/blighter-restrictor/
+Support contact: https://github.com/ianp5uk/blighter-restrictor/issues
+Copyright and trademark info: (c) 2026 Ian Packer. Licensed GPL-3.0-or-later.
+
+==================== NOTES FOR CERTIFICATION ====================
+Blighter Restrictor is a parental-control app. This package is the parent's app; it manages children's PCs on the same home network over SSH.
+
+Dependency (policy 10.2.4). Its main function needs the free Blighter child component, installed by a parent on each child's PC, not on the PC running this app. This is stated at the start of the description. The child component is downloaded from https://software.sumtrol.uk/blighter-restrictor/ (signed by Ian Packer). This app does not download or install it; it only shows that address as a link that opens in the browser. The code is open source and available at https://github.com/ianp5uk/blighter-restrictor for examination.
+
+NT services, disclosed under 10.2.4. On a Windows child PC the child component uses two Windows services:
+- OpenSSH Server, Microsoft's own Windows optional feature;
+- Squid for Windows, a web proxy by Diladele B.V. (signed MSI), as the filter.
+It also adds scheduled tasks and Windows Firewall rules. These are all on the child's PC. This package installs no services, drivers or tasks.
+
+Testing without a child PC. The app starts and shows a welcome box with the setup steps. With no child PC, these work: Help (Getting started, Documentation, Privacy policy, About), Add (the add-a-child dialog) and Find PCs (searches the local network and finds none).
+
+To test fully, install the child component on a second Windows 10/11 PC on the same network:
+1. On that PC, signed in as an administrator, run BlighterChild-Setup from https://software.sumtrol.uk/blighter-restrictor/
+2. Choose a standard (non-administrator) user account as the child.
+3. Note the address shown at the end, and the password chosen for the "blighter" admin account.
+4. In this app, press Add and enter them.
+The Filters, Controls, Activity and PC tabs then work.
+The child component can also be installed on the same PC as this app, with the child as a different account. Then Find PCs won't list it (it skips the PC it runs on), so use Add with the address instead. On Windows the child component's firewall applies to the whole PC, so the other accounts on it are also partly restricted.
+
+No login to any online service is needed, and there's no server.
+
+Privacy. All data stays on the user's own PCs; nothing is sent to the developer. Privacy policy: https://software.sumtrol.uk/blighter-restrictor/privacy/
+
+Contact: ianp5@pm.me
