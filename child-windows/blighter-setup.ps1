@@ -553,7 +553,16 @@ if ($Remove) {
             }
             Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Recurse -Force -ErrorAction SilentlyContinue
             if ($profPath -and (Test-Path $profPath)) {
-                Warn "The account is deleted, but its folder $profPath is still in use - restart the PC and delete it."
+                # Still held (Windows keeps the registry file of an account used over SSH
+                # loaded until restart): have Windows delete what is left at the next
+                # restart - files first, then folders from the deepest up.
+                Add-Type -Namespace BR -Name Del -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool MoveFileEx(string a, string b, int f);'
+                $left = @(Get-ChildItem -LiteralPath $profPath -Recurse -Force -ErrorAction SilentlyContinue)
+                $left | Where-Object { -not $_.PSIsContainer } | ForEach-Object { [BR.Del]::MoveFileEx($_.FullName, $null, 4) | Out-Null }
+                $left | Where-Object { $_.PSIsContainer } | Sort-Object { $_.FullName.Length } -Descending |
+                    ForEach-Object { [BR.Del]::MoveFileEx($_.FullName, $null, 4) | Out-Null }
+                [BR.Del]::MoveFileEx($profPath, $null, 4) | Out-Null
+                Write-Host "Account '$Admin' deleted.  Windows still has a few of its files in $profPath open; they will be deleted at the next restart."
             } else { Write-Host "Account '$Admin' and its profile deleted." }
         } else { Warn "Account '$Admin' kept - it is an administrator; change its password or delete it later." }
         if (-not ($pre -and $pre.admin_hidden_value)) {

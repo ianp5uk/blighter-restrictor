@@ -292,7 +292,12 @@ jobs:
           if (Get-NetFirewallRule -Group "Blighter Restrictor" -ErrorAction SilentlyContinue) { $bad += "Blighter firewall rules left" }
           if (Get-ScheduledTask -TaskPath "\Blighter Restrictor\" -ErrorAction SilentlyContinue) { $bad += "scheduled tasks left" }
           if (Get-LocalUser blighter -ErrorAction SilentlyContinue) { $bad += "blighter account left" }
-          if (Get-ChildItem C:\Users -Directory -Filter "blighter*" -ErrorAction SilentlyContinue) { $bad += "blighter profile folder left: $((Get-ChildItem C:\Users -Directory -Filter 'blighter*').Name -join ',')" }
+          $pend = "$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations)"
+          foreach ($f in @(Get-ChildItem C:\Users -Directory -Filter "blighter*" -ErrorAction SilentlyContinue)) {
+            # Allowed only if Windows still holds it and it is set to be deleted at restart (since 1.4.8)
+            if ($pend -like "*$($f.FullName)*") { Write-Host "OK: $($f.FullName) is set to be deleted at the next restart" }
+            else { $bad += "blighter profile folder left: $($f.Name)" }
+          }
           $sshd = Get-Service sshd -ErrorAction SilentlyContinue
           if (-not $before.sshd -and $sshd -and ($sshd.Status -eq "Running" -or "$($sshd.StartType)" -ne "Disabled")) { $bad += "sshd still running/enabled: $($sshd.Status) $($sshd.StartType)" }
           if (-not $before.sshd -and (Get-NetFirewallRule -Name OpenSSH-Server-In-TCP -ErrorAction SilentlyContinue | Where-Object Enabled -eq "True")) { $bad += "OpenSSH firewall rule left on" }
