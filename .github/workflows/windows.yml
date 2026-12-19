@@ -404,9 +404,12 @@ jobs:
           }
           Write-Host "OK: Brave and Vivaldi proxy policies set"
           # 1.4.8: the Store may reach Squid on the PC (loopback exemption)
+          # (only where the Store is installed - GitHub's Windows Server runners have none)
           $lb = (CheckNetIsolation.exe LoopbackExempt -s) -join "`n"
-          if ($lb -notmatch "microsoft\.windowsstore_8wekyb3d8bbwe") { Write-Host $lb; throw "Store loopback exemption missing" }
-          Write-Host "OK: Store loopback exemption set ($(@(Get-Content C:\ProgramData\BlighterChild\state\loopback-added.txt) -join ', '))"
+          if (Get-AppxPackage -AllUsers -Name Microsoft.WindowsStore -ErrorAction SilentlyContinue) {
+            if ($lb -notmatch "microsoft\.windowsstore_8wekyb3d8bbwe") { Write-Host $lb; throw "Store loopback exemption missing" }
+            Write-Host "OK: Store loopback exemption set ($(@(Get-Content C:\ProgramData\BlighterChild\state\loopback-added.txt) -join ', '))"
+          } else { Write-Host "NOTE: no Microsoft Store on this runner - loopback exemption not testable here" }
           if ($st.child_is_admin -ne $false) { throw "child_is_admin should be false" }
           $direct = $true
           try { Invoke-WebRequest https://example.com -NoProxy -TimeoutSec 15 | Out-Null } catch { $direct = $false }
