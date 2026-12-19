@@ -24,6 +24,8 @@
 # known_hosts file on first use and saved with the child.
 # A command that times out is NOT retried (that only doubled the wait);
 # a dropped connection (PC slept) is reconnected once.
+# Each new login, and each failed one, is reported to RemoteManager.linked
+# (since 1.4.8) so the children list's light follows the connection at once.
 # Logging out closes the SSH session on the PC; this happens on request
 # (Log out button / menu) and when the app closes.
 # Closing the app (since 1.4.2): commands that CHANGE the PC (WRITE_COMMANDS)
@@ -142,11 +144,12 @@ class Remote:
     .ip or .host_key changed, to save it.  discover=False: only try the
     address given (used by Add child / Reconnect)."""
 
-    def __init__(self, child, password, known_hosts, on_change=None, discover=True):
+    def __init__(self, child, password, known_hosts, on_change=None, discover=True, on_link=None):
         self.child = child
         self.password = password
         self.known_hosts = known_hosts
         self.on_change = on_change
+        self.on_link = on_link          # since 1.4.8: on_link(child, "online"|"offline"|"problem", message)
         self.discover = discover
         self._client = None
         self._lock = threading.Lock()
@@ -200,6 +203,27 @@ class Remote:
     def _connect(self):
         if self._client and self._client.get_transport() and self._client.get_transport().is_active():
             return self._client
+        # Since 1.4.8 each new login (or failed one) is reported at once, so the
+        # children list's light changes with the connection, not 20 s later.
+        try:
+            client = self._open()
+        except Unreachable as e:
+            self._link("offline", str(e))
+            raise
+        except RemoteError as e:
+            self._link("problem", str(e))
+            raise
+        self._link("online", "")
+        return client
+
+    def _link(self, state, message):
+        if self.on_link:
+            try:
+                self.on_link(self.child, state, message)
+            except Exception:                       # a display callback must never break a login
+                pass
+
+    def _open(self):
         c = self.child
         expected = self._expected_key()
         try:
@@ -437,22 +461,29 @@ class RemoteManager:
         self._remotes = {}
         self._lock = threading.Lock()
         self.changed = []           # callbacks(child), run on the connecting thread
+        self.linked = []            # callbacks(child, state, message) on each login / failure (1.4.8)
 
     def _child_changed(self, child):
         self.store.save()
         for cb in list(self.changed):
             cb(child)
 
+    def _child_link(self, child, state, message):
+        for cb in list(self.linked):
+            cb(child, state, message)
+
     def get(self, child):
         pw = self.store.get_password(child)
         if not pw:
+            self._child_link(child, "problem", "no password stored")
             raise RemoteError(f"No password stored for {child.name}.  Edit the child and enter it.")
         with self._lock:
             r = self._remotes.get(child.id)
             if r is None or r.password != pw or r.child != child:
                 if r:
                     r.close()
-                r = Remote(child, pw, self.store.known_hosts, on_change=self._child_changed)
+                r = Remote(child, pw, self.store.known_hosts, on_change=self._child_changed,
+                           on_link=self._child_link)
                 self._remotes[child.id] = r
             return r
 

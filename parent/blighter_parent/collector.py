@@ -214,6 +214,11 @@ class Collector(QObject):
             a.last_error = msg
             wait = POLL_SECONDS if a.failures < 3 else (30 if a.failures < 10 else 60)
             a.next_due = time.monotonic() + wait
+            if "Login refused" in msg or "does not accept password" in msg:
+                # A wrong password is not retried (since 1.4.8, when the app logs in to
+                # every PC at start): repeated tries could lock the PC's account.
+                # Selecting the child (after fixing it) starts again.
+                self.active.discard(cid)
             self.updated.emit(cid)
 
         run_bg(job, ok, err, quiet=history is None)

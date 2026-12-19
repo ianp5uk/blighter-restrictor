@@ -1,8 +1,11 @@
 # -----------------------------------------------------------------------------
 # Blighter Restrictor - main window.
 #
-# Purpose: the application shell.  Left: the list of children with an
-# online/offline indicator (checked every 20 s) and Add / Edit / Remove /
+# Purpose: the application shell.  Left: the list of children with a light
+# (since 1.4.8: green = the PC answers, nothing known wrong; amber = it
+# answers but there is a problem - clock, can't log in - until fixed; grey =
+# no answer or not checked yet; checked every 20 s, all PCs at once, and
+# changed at once when a login works or fails) and Add / Edit / Remove /
 # Test / Reconnect / Log out buttons.  Right: four tabs for the selected
 # child -
 #   Filters  - mode, allow/block lists, Allow Discord, home network, Apply
@@ -19,7 +22,11 @@
 # keeps this up to date.
 # "Log out" here closes the app's SSH session to the PC; logging the CHILD
 # out of their PC is on the Controls tab.
-# Children with an open SSH session are shown in bold.
+# Children with an open SSH session are shown in bold.  Since 1.4.8 the app
+# logs in to every child's PC at start (not only when one is selected), so
+# clocks are checked and activity collected; a PC that doesn't answer just
+# stays grey, and is logged in to when it comes on.  Each new login also
+# checks that PC's clock at once (it may have restarted with a wrong one).
 # Addresses: a child's PC is recognised by its SSH identity, so when DHCP
 # gives it a new address the app finds it again on the home network and
 # updates the list by itself (also for PCs found offline by the 20 s check,
@@ -73,6 +80,7 @@
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 if sys.platform.startswith("win"):
     # Windows only (see above): Ubuntu packages QtSvg separately, and its
@@ -208,6 +216,7 @@ class ShuttingDown(QWidget):
 
 class MainWindow(QMainWindow):
     child_moved = Signal(str)          # child id; emitted from the connecting thread
+    child_link = Signal(str, str, str)  # child id, "online"/"offline"/"problem", message (1.4.8)
 
     def __init__(self):
         super().__init__()
@@ -218,12 +227,18 @@ class MainWindow(QMainWindow):
         self.remotes = RemoteManager(self.store)
         self.remotes.changed.append(lambda c: self.child_moved.emit(c.id))
         self.child_moved.connect(self._child_moved)
+        self.remotes.linked.append(lambda c, state, msg: self.child_link.emit(c.id, state, msg))
+        self.child_link.connect(self._child_link)
         self.collector = Collector(self.remotes, self.store, self)
         self.online = {}
         self.control = {}     # child id -> {"state", "by", "since", "bypassed"}, as last reported by the PC
         self.clock = {}       # child id -> clock problem in a few words ("" = none), since 1.4.6
         self.clock_checked = {}   # child id -> time.monotonic() of the last background clock check
-        self.icons = {True: _dot("#27ae60"), False: _dot("#95a5a6"), None: _dot("#f1c40f")}
+        self.link = {}        # child id -> why the app can't log in to the PC ("" / absent = fine), 1.4.8
+        # The light (since 1.4.8): green = the PC answers and nothing is known to be
+        # wrong; amber = it answers but there is a problem (clock, can't log in),
+        # until fixed; grey = no answer, or not checked yet.
+        self.icons = {"green": _dot("#27ae60"), "amber": _dot("#e67e22"), "grey": _dot("#95a5a6")}
         self.current = None
 
         # ---- children panel
@@ -347,6 +362,7 @@ class MainWindow(QMainWindow):
         self.poll.timeout.connect(self._check_online)
         self.poll.start()
         self._check_online()
+        QTimer.singleShot(0, self._login_all)                  # since 1.4.8
         self.clock_timer = QTimer(self, interval=300_000)     # every 5 minutes: any check due?
         self.clock_timer.timeout.connect(self._check_clocks)
         self.clock_timer.start()
@@ -368,10 +384,9 @@ class MainWindow(QMainWindow):
         self.list.blockSignals(True)
         self.list.clear()
         for c in self.store.children:
-            it = QListWidgetItem(self.icons[self.online.get(c.id)], self._label(c))
+            it = QListWidgetItem()
             it.setData(Qt.UserRole, c.id)
-            if self._control_suffix(c.id) or self._clock_suffix(c.id):
-                it.setForeground(QColor("#c0392b"))
+            self._paint(it, c)
             self.list.addItem(it)
         self.list.blockSignals(False)
         target = select_id or (self.current.id if self.current else None)
@@ -385,7 +400,48 @@ class MainWindow(QMainWindow):
             self._set_child(None)
 
     def _label(self, c):
-        return c.label() + self._control_suffix(c.id) + self._clock_suffix(c.id)
+        return c.label() + self._control_suffix(c.id) + self._clock_suffix(c.id) + self._link_suffix(c.id)
+
+    def _link_suffix(self, cid):
+        return "   - CAN'T LOG IN" if self.link.get(cid) else ""
+
+    def _light(self, cid):
+        if self.online.get(cid) is not True:
+            return self.icons["grey"]
+        return self.icons["amber" if self.link.get(cid) or self.clock.get(cid) else "green"]
+
+    def _paint(self, it, c):
+        """A child's line in the list: light, name and notes (red if any)."""
+        it.setText(self._label(c))
+        it.setIcon(self._light(c.id))
+        red = self._control_suffix(c.id) or self._clock_suffix(c.id) or self._link_suffix(c.id)
+        it.setForeground(QColor("#c0392b") if red else self.list.palette().text().color())
+
+    def _login_all(self):
+        """At start (since 1.4.8): log in to every child's PC, as selecting it
+        does, so clocks are checked and activity collected without selecting
+        each one.  A PC that doesn't answer just stays grey - no message; the
+        collection retries and logs in when it comes on."""
+        for c in list(self.store.children):
+            if self.store.get_password(c):
+                self.collector.start(c)
+            else:
+                self.link[c.id] = "No password stored - select the child to enter it."
+                self._relabel(c.id)
+
+    def _child_link(self, child_id, state, message):
+        """A login to a child's PC worked or failed (since 1.4.8)."""
+        if state == "online":
+            self.online[child_id] = True
+            self.link.pop(child_id, None)
+            self.clock_checked.pop(child_id, None)      # check its clock now, not up to an hour later
+            QTimer.singleShot(0, self._check_clocks)
+        elif state == "offline":
+            self.online[child_id] = False
+        else:
+            self.link[child_id] = message
+        self._relabel(child_id)
+        self._refresh_labels()
 
     def _clock_suffix(self, cid):
         problem = self.clock.get(cid)
@@ -396,9 +452,7 @@ class MainWindow(QMainWindow):
             it = self.list.item(i)
             c = self._child_by_id(it.data(Qt.UserRole))
             if c and c.id == child_id:
-                it.setText(self._label(c))
-                it.setForeground(QColor("#c0392b") if self._control_suffix(c.id) or self._clock_suffix(c.id)
-                                 else self.list.palette().text().color())
+                self._paint(it, c)
 
     def _clock_known(self, child_id, problem):
         self.clock_checked[child_id] = time.monotonic()
@@ -468,9 +522,7 @@ class MainWindow(QMainWindow):
             it = self.list.item(i)
             c = self._child_by_id(it.data(Qt.UserRole))
             if c and c.id == child_id:
-                it.setText(self._label(c))
-                it.setForeground(QColor("#c0392b") if self._control_suffix(c.id) or self._clock_suffix(c.id)
-                                 else self.list.palette().text().color())
+                self._paint(it, c)
         if self.current and self.current.id == child_id:
             self.rules.show_control(info)
 
@@ -485,7 +537,8 @@ class MainWindow(QMainWindow):
                 f.setBold(on)
                 it.setFont(f)
                 reach = "Online" if self.online.get(c.id) else "Not reachable"
-                it.setToolTip(reach + (" - logged in (SSH session open)" if on else " - not logged in"))
+                it.setToolTip(reach + (" - logged in (SSH session open)" if on else " - not logged in")
+                              + (f"\n{self.link[c.id]}" if self.link.get(c.id) else ""))
         self.b_logout.setEnabled(bool(self.current and self.remotes.is_connected(self.current)))
 
     def _welcome(self):
@@ -500,9 +553,8 @@ class MainWindow(QMainWindow):
             it = self.list.item(i)
             c = self._child_by_id(it.data(Qt.UserRole))
             if c and c.id == child_id:
-                it.setText(self._label(c))
                 self.online[c.id] = True
-                it.setIcon(self.icons[True])
+                self._paint(it, c)
         self._refresh_labels()
 
     # ---- text size ---------------------------------------------------------------
@@ -543,8 +595,11 @@ class MainWindow(QMainWindow):
 
         def job():
             res, moved = {}, []
+            # All at once (since 1.4.8): one PC that doesn't answer no longer delays the others.
+            with ThreadPoolExecutor(max_workers=max(1, min(16, len(kids)))) as pool:
+                for c, up in zip(kids, pool.map(lambda c: is_reachable(c.ip, c.port), kids)):
+                    res[c.id] = up
             for c in kids:
-                res[c.id] = is_reachable(c.ip, c.port)
                 # Not at its last address: look for it (at most once a minute per child).
                 if not res[c.id] and c.host_key and search_allowed(c.id):
                     ip = discovery.find_pc(c.host_key, c.ip, c.port)
@@ -561,10 +616,9 @@ class MainWindow(QMainWindow):
             self.online.update(res)
             for i in range(self.list.count()):
                 it = self.list.item(i)
-                it.setIcon(self.icons[self.online.get(it.data(Qt.UserRole))])
                 c = self._child_by_id(it.data(Qt.UserRole))
                 if c:
-                    it.setText(self._label(c))
+                    self._paint(it, c)
             for name, old, new in moved:
                 self.say(f"{name}'s PC has a new address ({new}, was {old}) - updated.")
             self._refresh_labels()
