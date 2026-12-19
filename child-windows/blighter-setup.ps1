@@ -536,9 +536,15 @@ if ($Remove) {
                 Stop-Process -Force -ErrorAction SilentlyContinue
             Remove-LocalUser -Name $Admin
             if ($prof) { $prof | Remove-CimInstance -ErrorAction SilentlyContinue }
-            if ($profPath -and (Test-Path $profPath)) {
-                Start-Sleep -Seconds 3
+            # Windows may still hold the account's registry file (NTUSER.DAT)
+            # open for a few seconds after its last session: unload it and
+            # try again for up to about 30 s.
+            for ($i = 0; $profPath -and (Test-Path $profPath) -and $i -lt 10; $i++) {
+                foreach ($h in @("HKU\${sid}_Classes", "HKU\$sid")) {
+                    if (Test-Path "Registry::HKEY_USERS\$($h.Substring(4))") { & reg.exe unload $h 2>&1 | Out-Null }
+                }
                 Remove-Item -LiteralPath $profPath -Recurse -Force -ErrorAction SilentlyContinue
+                if (Test-Path $profPath) { Start-Sleep -Seconds 3 }
             }
             Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Recurse -Force -ErrorAction SilentlyContinue
             if ($profPath -and (Test-Path $profPath)) {

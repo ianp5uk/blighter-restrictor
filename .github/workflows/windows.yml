@@ -308,6 +308,7 @@ jobs:
             Write-Host "--- what is in the leftover profile folder, and the removal log:"
             Get-ChildItem C:\Users -Directory -Filter "blighter*" | ForEach-Object { Get-ChildItem $_.FullName -Force -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { "  $($_.FullName)" } }
             Get-CimInstance Win32_UserProfile | Where-Object LocalPath -like "*blighter*" | ForEach-Object { "  profile: $($_.SID) loaded=$($_.Loaded)" }
+            Get-ChildItem Registry::HKEY_USERS | ForEach-Object { "  loaded hive: $($_.PSChildName)" }
             Get-Content C:\Windows\Temp\Blighter-Remove.log -Tail 40 -ErrorAction SilentlyContinue
           }
           if ($bad) { $bad | ForEach-Object { Write-Host "NOT RESTORED: $_" }; throw "$($bad.Count) difference(s) after removal" }
