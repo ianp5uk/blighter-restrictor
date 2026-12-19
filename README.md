@@ -44,12 +44,15 @@ suggestions and give feedback. You can report them here:
 
 * [Problems, feedback & suggestions](https://github.com/ianp5uk/blighter-restrictor/issues)
 
-# Simple Installation
+## Support
+Ad-hoc, reasonable endeavours for free software with individual maintainer.
+
+# Simple Install Instructions
+Comprehensive docs later. You need a bit of IT / PC knowledge for these:
 
 #### ** You need to allocate an hour+ to set this up. **
 
-This is the simplest way to install. You can do it remotely via CLI, if you're wondering
-what a CLI is, don't worry just do it the simple way.
+This is the simplest way to install (Possible remotely via CLI, info later).
 
 The app has 2 parts; a child app (server) and a parent app (client / interface).
 You install the parent app first on your PC and the child component next on their PC.
@@ -65,18 +68,50 @@ On your machine:
 On the child's machine:
 - If they have an account / login on their PC check if it is has admin rights. If it does
   be aware that means they can switch the app off or remove it. If they are not clued up,
-  and try it badly this "might" cause problems with the PC. 
+  and try it badly this "might" cause problems with the PC firewall & proxy settings. 
 
   READ TO THE END!!!!
 - I advise downgrading them to an account without admin rights. If you don't know how, ask your friendly AI assuming
   they haven't taken over the world and enslaved us yet (Just joking Claude)! 
+- This might mean you have to attend to enter the password for the endless game updates!
 - **You MUST create or have your own admin account before doing this, otherwise you may lose admin control and
   recovery will be painful.**
-- This might mean you have to attend to enter the password for the endless game updates!
 
-- Signed into your admin account, run the child setup exe file. It will ask some questions such as the 
-  name of the account (your child's) that you want to restrict.
+- Signed into YOUR admin account, run the child setup exe file. It will ask some questions such as the 
+  name of the account (your child's) that you want to restrict and an install account. It will
+  create a local admin account for its use.
 - It takes a while to install, that's normal, could take 5 mins or more depending on the machine.
+
+## Ubuntu 26.04 install
+### On the parental system
+```bash
+sudo apt install ./blighter-restrictor_1.4.7_all.deb
+```
+ then start: 
+*Blighter Restrictor* from the app menu (or run `blighter-restrictor` from CLI).
+
+### On the child's system
+
+Do this as an administrator on the child's PC. The child's own account
+should ideally **not** be an administrator. Supported: Ubuntu 26.04.
+Other Debian-based systems may work but aren't tested.
+
+```bash
+sudo apt install ./blighter-child_1.4.7_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
+```
+
+## Other Linux OS
+It has only been tested on Ubuntu 26.04. It may work with some help
+on other Debian style distributions.
+
+## ARM
+No idea! If you try it and it works let me know what you had to do. I doubt it
+will run without a lot of help.
+
+## Future
+If interest, there will be a "Pro" paid version (eventually) with extended features.
+That will get more formal support.
 
 ## How it works
 
@@ -141,8 +176,9 @@ On the child's machine:
   refuses opera.com and Opera's download servers. An Opera that's already
   installed isn't removed. Switch it off per child if you want Opera.
 * **VPNs that need a paid subscription** (for example Brave's) are not
-  specially blocked. Blighter assumes a parent who pays for one has chosen
-  to let the child use it.
+  specially blocked. Blighter assumes a parent who pays for one and has chosen
+  to let the child use it doesn't want it blocked. But frankly in this case
+  the app's value is questionable. But it's free ...
 
 
 ## 1. Install the parent app (first)
