@@ -227,8 +227,8 @@ def clock_report(login, sent, received, name, platform="", zone=None, my_auto=No
         if abs(mine_out) <= CLOCK_LIMIT:
             mine_out = None
     if mine_out is not None:
-        parts.append(f"<b>This PC's clock appears to be {lockout.describe_offset(mine_out)} internet time</b> "
-                     f"(measured through {name}'s PC).  Unless that is deliberate, check this PC's date, time "
+        parts.append(f"<b>This PC's clock appears to be {lockout.describe_offset(mine_out)} internet time.</b>  "
+                     f"Unless that is deliberate, check this PC's date, time "
                      "and automatic time setting."
                      + (f"  {name}'s PC is kept aligned with this PC, so its clock is out too, and its own "
                         "time sync will keep pulling it back." if t.get("align") else ""))
