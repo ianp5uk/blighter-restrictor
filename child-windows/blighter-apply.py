@@ -1084,6 +1084,11 @@ class WindowsPC:
         code, text = run(["w32tm.exe", "/resync", "/force"], timeout=45)
         return code == 0, ("" if code == 0 else text[-300:])
 
+    def server_offset(self):
+        # since 1.4.8: how far out the clock is, straight from the time server
+        # this OS uses by default (for the log and the parent app; changes nothing)
+        return lockout.sntp_offset("time.windows.com")
+
     def set_clock(self, ts):
         ms = int(float(ts) * 1000)
         code, text = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",

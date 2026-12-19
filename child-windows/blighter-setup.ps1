@@ -525,11 +525,11 @@ if ($Remove) {
         $ours = -not ($pre -and $pre.admin_exists)
         if (Ask "Delete the '$Admin' administrator account?" $(if ($ours) { "y" } else { "n" })) {
             $sid = (Get-LocalUser -Name $Admin).SID.Value
-            # Since 1.4.8: make sure the profile folder (C:\Users\blighter) goes
-            # too.  It is left behind when Windows still has it in use (e.g. an
-            # SSH session that has only just closed), so the account's programs
-            # are stopped first, then the folder and its registry entry are
-            # removed directly if Windows' own profile removal didn't.
+            # Since 1.4.8: remove as much of the profile folder (C:\Users\blighter)
+            # as Windows allows.  It was left whole; the account's programs are
+            # now stopped first, then the folder and its registry entry removed
+            # directly if Windows' own profile removal didn't.  Its registry
+            # files can stay until a restart (held by Windows after SSH use).
             $prof = Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object { $_.SID -eq $sid }
             $profPath = if ($prof) { $prof.LocalPath } else { $null }
             Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$Admin" } |
@@ -537,9 +537,8 @@ if ($Remove) {
             Remove-LocalUser -Name $Admin
             if ($prof) { $prof | Remove-CimInstance -ErrorAction SilentlyContinue }
             # Windows may still hold the account's registry file (NTUSER.DAT)
-            # open for a few seconds after its last session: unload it and
-            # try again for up to about 30 s.
-            for ($i = 0; $profPath -and (Test-Path $profPath) -and $i -lt 10; $i++) {
+            # open after its last session: try unloading it, a few times.
+            for ($i = 0; $profPath -and (Test-Path $profPath) -and $i -lt 3; $i++) {
                 foreach ($h in @("HKU\${sid}_Classes", "HKU\$sid")) {
                     if (Test-Path "Registry::HKEY_USERS\$($h.Substring(4))") {
                         # reg.exe's "access denied" must not stop the removal ($ErrorActionPreference is Stop)
@@ -553,16 +552,9 @@ if ($Remove) {
             }
             Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Recurse -Force -ErrorAction SilentlyContinue
             if ($profPath -and (Test-Path $profPath)) {
-                # Still held (Windows keeps the registry file of an account used over SSH
-                # loaded until restart): have Windows delete what is left at the next
-                # restart - files first, then folders from the deepest up.
-                Add-Type -Namespace BR -Name Del -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool MoveFileEx(string a, string b, int f);'
-                $left = @(Get-ChildItem -LiteralPath $profPath -Recurse -Force -ErrorAction SilentlyContinue)
-                $left | Where-Object { -not $_.PSIsContainer } | ForEach-Object { [BR.Del]::MoveFileEx($_.FullName, $null, 4) | Out-Null }
-                $left | Where-Object { $_.PSIsContainer } | Sort-Object { $_.FullName.Length } -Descending |
-                    ForEach-Object { [BR.Del]::MoveFileEx($_.FullName, $null, 4) | Out-Null }
-                [BR.Del]::MoveFileEx($profPath, $null, 4) | Out-Null
-                Write-Host "Account '$Admin' deleted.  Windows still has a few of its files in $profPath open; they will be deleted at the next restart."
+                # Still held: Windows keeps the registry file of an account used over
+                # SSH loaded until a restart.  Harmless - say so and leave it (Ian, 19 Dec).
+                Write-Host "Account '$Admin' deleted.  Windows still has a few of its files in $profPath open; that folder can be deleted after a restart."
             } else { Write-Host "Account '$Admin' and its profile deleted." }
         } else { Warn "Account '$Admin' kept - it is an administrator; change its password or delete it later." }
         if (-not ($pre -and $pre.admin_hidden_value)) {

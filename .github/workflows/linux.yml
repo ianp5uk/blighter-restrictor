@@ -9,7 +9,9 @@
 # with Ubuntu's packages (as 1.4.7's first QtSvg fix did) before anyone
 # installs it.  The child package is installed too (its dependencies must
 # resolve), but its setup is not run here (no systemd in a container).
-# Both packages are kept as the "Ubuntu-packages" artifact.
+# Both packages are kept as the "Ubuntu-packages" artifact.  The clock notice
+# tests (tests/test_clock_report.py, needs PySide6) and the login-time rules
+# also run here with Ubuntu's own Python.
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -45,6 +47,10 @@ jobs:
           grep -q "shield icon: ok" start.log || { echo "the shield did not draw"; exit 1; }
           grep -q "self-test: window shown" start.log || { echo "the window did not open"; exit 1; }
           echo "OK: parent app $ver starts on Ubuntu 26.04 with the system's PySide6"
+      - name: Clock notice and login-time rules tests with Ubuntu's Python
+        run: |
+          QT_QPA_PLATFORM=offscreen python3 -m unittest tests/test_clock_report.py -v
+          python3 -m unittest discover -s tests -p "test_lockout.py"
       - name: Install the child package (dependencies resolve)
         run: |
           ver=$(grep -oP '__version__ = "\K[^"]+' parent/blighter_parent/__init__.py)

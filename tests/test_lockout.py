@@ -21,6 +21,7 @@ import datetime as dt
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "common"))
@@ -579,6 +580,73 @@ class ClockTests(unittest.TestCase):
 
     def test_bad_zone_refused(self):
         self.assertFalse(self.e.set_clock_align(True, "Europe/London; rm -rf /", "")[0])
+
+    # ---- since 1.4.8: the time server's view ----
+    def test_server_offset_recorded_and_logged_truthfully(self):
+        self.pc.auto = True
+        self.pc.server_offset = lambda: 72000.0            # 20 h ahead; the "sync" didn't fix it
+        logged = []
+        self.pc.log = logged.append
+        ok, msg = self.e.clock_check(force=True)
+        self.assertFalse(ok)
+        self.assertIn("about 20 hours ahead of", msg)
+        self.assertIn("even after syncing", msg)
+        self.assertTrue(any("20 hours" in x for x in logged))
+        srv = self.e.describe()["time"]["server"]
+        self.assertEqual(srv["off"], 72000.0)
+        self.assertLess(srv["age"], 5)
+
+    def test_server_offset_unreachable_is_not_a_failure(self):
+        self.pc.auto = True
+        def fail():
+            raise OSError("timed out")
+        self.pc.server_offset = fail
+        ok, msg = self.e.clock_check(force=True)
+        self.assertTrue(ok)
+        srv = self.e.describe()["time"]["server"]
+        self.assertIsNone(srv["off"])
+        self.assertIn("timed out", srv["error"])
+
+    def test_server_offset_manual_time_only_reported(self):
+        """Not aligned, automatic time off: nothing is changed, the error is just reported."""
+        self.pc.server_offset = lambda: -600.0
+        ok, msg = self.e.clock_check(force=True)
+        self.assertTrue(ok)
+        self.assertNotIn("resync", self.pc.calls)
+        self.assertIn("about 10 minutes behind", msg)
+        self.assertNotIn("even after", msg)
+
+
+class SntpTests(unittest.TestCase):
+    """sntp_offset against a local stand-in time server (since 1.4.8)."""
+    def serve(self, server_ahead):
+        import socket, struct, threading
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("127.0.0.1", 0))
+        def answer():
+            data, addr = sock.recvfrom(512)
+            t = time.time() + server_ahead + lockout.NTP_EPOCH
+            st = struct.pack("!II", int(t), int((t % 1) * 2 ** 32))
+            sock.sendto(bytes([0x24, 2]) + bytes(30) + st + st, addr)   # server, stratum 2
+            sock.close()
+        threading.Thread(target=answer, daemon=True).start()
+        return sock.getsockname()[1]
+
+    def test_offset_sign_and_size(self):
+        import socket
+        port = self.serve(3600)                            # the server is an hour ahead of us
+        real = socket.getaddrinfo
+        socket.getaddrinfo = lambda h, p, *a: real("127.0.0.1", port, *a)
+        try:
+            off = lockout.sntp_offset("time.example")
+        finally:
+            socket.getaddrinfo = real
+        self.assertAlmostEqual(off, -3600, delta=1)        # so this PC is an hour behind
+
+    def test_describe_offset(self):
+        self.assertEqual(lockout.describe_offset(170), "about 3 minutes ahead of")
+        self.assertEqual(lockout.describe_offset(-72000), "about 20 hours behind")
+        self.assertEqual(lockout.describe_offset(3 * 86400), "about 3 days ahead of")
 
 
 if __name__ == "__main__":

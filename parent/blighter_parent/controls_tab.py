@@ -38,6 +38,12 @@
 #     common/lockout.py), and this app sets the PC's clock to its own when
 #     it is more than 2 minutes out.  Unticking puts the PC's own automatic
 #     or manual setting back.
+#     Since 1.4.8 the child also reports how far its clock is from the
+#     internet time server; from that the notice warns when THIS PC's clock
+#     appears to be the wrong one (a ticked child is still set to it - only
+#     a warning, the parent may have a reason), and the clocks are checked
+#     again whenever login times are applied.  This app itself never goes
+#     online: its own automatic time setting is read locally.
 #     The schedule is kept and enforced on the PC itself (common/lockout.py),
 #     so it works with this app closed.  Only the child's account is locked;
 #     the PC refuses a schedule if that account is an administrator.
@@ -69,6 +75,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGrid
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton,
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 import html
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -164,7 +171,32 @@ def my_zone():
     return iana, win, off.total_seconds() if off is not None else 0.0
 
 
-def clock_report(login, sent, received, name, platform="", zone=None):
+_MY_AUTO = {"at": -1e9, "value": None}
+
+
+def my_auto_time():
+    """Is this PC's own automatic time setting on?  True / False / None
+    (unknown).  Read locally - this app never goes online itself.  Checked
+    at most every 10 minutes (since 1.4.8)."""
+    if time.monotonic() - _MY_AUTO["at"] < 600:
+        return _MY_AUTO["value"]
+    value = None
+    try:
+        if sys.platform == "win32":
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\W32Time\Parameters") as k:
+                value = winreg.QueryValueEx(k, "Type")[0] != "NoSync"
+        else:
+            out = subprocess.run(["timedatectl", "show", "-p", "NTP", "--value"], capture_output=True,
+                                 text=True, timeout=5).stdout.strip()
+            value = {"yes": True, "no": False}.get(out)
+    except (OSError, subprocess.SubprocessError):
+        value = None
+    _MY_AUTO.update(at=time.monotonic(), value=value)
+    return value
+
+
+def clock_report(login, sent, received, name, platform="", zone=None, my_auto=None):
     """Compare the PC's time with this one's (since 1.4.6 in local time,
     with the time zones and the PC's automatic time setting).
     Returns {"text": the orange notice (HTML) or "", "problem": short words
@@ -184,23 +216,43 @@ def clock_report(login, sent, received, name, platform="", zone=None):
         parts.append(f"<b>{name}'s PC is set to a different time zone</b> ({pc_tz or '?'}; this PC: "
                      f"{mine or '?'}).")
         short.append("time zone")
+    # Since 1.4.8: the child's own measurement against the internet time
+    # server tells whether THIS PC's clock is the wrong one.  Only a warning -
+    # the child is still aligned with this PC if that is ticked.
+    server = t.get("server") or {}
+    s_off = server.get("off")
+    mine_out = None
+    if isinstance(s_off, (int, float)) and diff is not None and (server.get("age") or 0) < 7200:
+        mine_out = s_off - diff               # this PC's clock minus the time server's
+        if abs(mine_out) <= CLOCK_LIMIT:
+            mine_out = None
+    if mine_out is not None:
+        parts.append(f"<b>This PC's clock appears to be {lockout.describe_offset(mine_out)} internet time</b> "
+                     f"(measured through {name}'s PC).  Unless that is deliberate, check this PC's date, time "
+                     "and automatic time setting."
+                     + (f"  {name}'s PC is kept aligned with this PC, so its clock is out too, and its own "
+                        "time sync will keep pulling it back." if t.get("align") else ""))
+        short.append("this PC's clock?")
     if diff is not None:
         local = diff + ((pc_off - my_off) if isinstance(pc_off, (int, float)) else 0)
         if abs(local) > CLOCK_LIMIT:
-            mins = round(abs(local) / 60)
-            way = "ahead of" if local > 0 else "behind"
-            parts.append(f"<b>{name}'s PC shows a time about {mins} minutes {way} this PC's.</b>")
+            parts.append(f"<b>{name}'s PC shows a time {lockout.describe_offset(local)} this PC's.</b>")
             short.append("clock")
         if abs(diff) > CLOCK_LIMIT:
             fix = True
+    elif isinstance(s_off, (int, float)) and abs(s_off) > CLOCK_LIMIT and not t.get("align"):
+        parts.append(f"<b>{name}'s PC's clock is {lockout.describe_offset(s_off)} internet time.</b>")
+        short.append("clock")
     if t.get("auto") is False:
         parts.append(f"Automatic time setting is <b>off</b> on {name}'s PC.")
         short.append("manual time")
     last = t.get("last") or {}
-    if t.get("align") and last.get("ok") is False:
+    if t.get("align") and last.get("ok") is False and mine_out is None:
         parts.append(f"<b>Could not keep the clock aligned:</b> {last.get('message') or 'unknown reason'}.")
         short.append("clock fix failed")
     fix = bool(t.get("align")) and (fix or zone_differs)
+    if parts and (my_auto if my_auto is not None else my_auto_time()) is False:
+        parts.append("This PC's own automatic time setting is <b>off</b>, so its clock can drift.")
     if not parts:
         return {"text": "", "problem": "", "fix": False}
     tail = ("  Login times follow the PC's clock, so they may lock or unlock at the wrong time.")
@@ -782,6 +834,8 @@ class ControlsTab(QWidget):
                     self.dirty = False
                 if res.get("login"):
                     self._show_login(res["login"], keep_edits=not res.get("ok"))
+                    # Login times need the right time: check the clocks now too (since 1.4.8).
+                    self._show_clock(child, res["login"], *res["_times"])
             if not res.get("ok"):
                 QMessageBox.warning(self, "Login times", f"{child.name}: {res.get('message', '')}")
 
@@ -790,7 +844,13 @@ class ControlsTab(QWidget):
             QMessageBox.critical(self, "Login times", f"{child.name}: {msg}")
             self.status.emit(msg)
 
-        run_bg(lambda: self.remotes.get(child).set_login_times(sched), ok, err)
+        def call():
+            sent = time.time()
+            res = self.remotes.get(child).set_login_times(sched)
+            res["_times"] = (sent, time.time())
+            return res
+
+        run_bg(call, ok, err)
 
     def _extend(self, end=False):
         if not self.child or self.busy:

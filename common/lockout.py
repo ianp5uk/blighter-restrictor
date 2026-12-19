@@ -71,6 +71,12 @@
 #   The parent app may also set the clock to its own (clock_set) when it
 #   finds it more than 2 minutes out while the box is ticked - that works
 #   without the internet.  The last result is in clockrun.json and the log.
+#   Since 1.4.8 each check (and each clock_set) also asks the internet time
+#   server how far out this PC's clock is (platform server_offset(), an SNTP
+#   query) and records it in clockrun.json, so the log tells the truth when
+#   a sync "succeeds" but the clock is still out (Windows won't make a large
+#   correction itself), and the parent app can tell whether its OWN clock is
+#   the wrong one.
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -85,6 +91,8 @@ import datetime as dt
 import json
 import math
 import os
+import socket
+import struct
 import time
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -106,6 +114,39 @@ CLOCK_BOOT_WINDOW = 600       # seconds after start: retry the sync every minute
 CLOCK_EVERY = 3600            # seconds: then hourly
 ANNOUNCE_SLACK = 60           # seconds: a lock moment within this of "announced" was warned for
 WARN_SLACK = 3                # seconds: a warning point counts as reached this much early (1.4.8)
+SERVER_LIMIT = 120            # seconds: the clock is "out" from the time server by more (1.4.8)
+NTP_EPOCH = 2208988800        # seconds from 1900 (NTP) to 1970 (Unix)
+
+
+def sntp_offset(host, timeout=5.0, now=time.time):
+    """Seconds this PC's clock is ahead (+) or behind (-) the time server
+    (one SNTP query, RFC 4330).  Raises OSError if there is no usable answer."""
+    addr = socket.getaddrinfo(host, 123, 0, socket.SOCK_DGRAM)[0]
+    with socket.socket(addr[0], socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        t1 = now()
+        sock.sendto(b"\x23" + bytes(47), addr[4])            # version 4, client
+        data = sock.recvfrom(512)[0]
+        t4 = now()
+    if len(data) < 48 or data[0] & 7 != 4 or data[1] == 0:
+        raise OSError(f"{host} gave no usable time")
+    def stamp(b):
+        sec, frac = struct.unpack("!II", b)
+        return sec - NTP_EPOCH + frac / 2 ** 32
+    rx, tx = stamp(data[32:40]), stamp(data[40:48])
+    return -((rx - t1) + (tx - t4)) / 2
+
+
+def describe_offset(seconds):
+    """'about 20 hours ahead of' and the like, for messages."""
+    a = abs(seconds)
+    if a < 5400:
+        n, unit = max(1, round(a / 60)), "minute"
+    elif a < 172800:
+        n, unit = round(a / 3600), "hour"
+    else:
+        n, unit = round(a / 86400), "day"
+    return f"about {n} {unit}{'s' if n != 1 else ''} {'ahead of' if seconds > 0 else 'behind'}"
 
 
 def empty_schedule():
@@ -540,10 +581,16 @@ class Engine:
             info = {}
         off = now.astimezone().utcoffset()
         run = self._json(CLOCKRUN_FILE)
+        server = None
+        if "server_off" in run and run.get("boot") == self._boot():
+            # since 1.4.8: the time server's view, and how long ago (by uptime, not the clock)
+            server = {"off": run.get("server_off"), "error": run.get("server_error", ""),
+                      "age": max(0.0, self._uptime() - run.get("server_up", 0))}
         return {"tz": info.get("tz", ""), "auto": info.get("auto"),
                 "offset": off.total_seconds() if off is not None else None,
                 "align": bool(self.clock_setting()),
-                "last": {k: run.get(k) for k in ("ok", "message", "at")} if run.get("at") else None}
+                "last": {k: run.get(k) for k in ("ok", "message", "at")} if run.get("at") else None,
+                "server": server}
 
     def set_clock_align(self, on, tz="", tz_win=""):
         """The parent's checkbox.  Returns (ok, message)."""
@@ -612,6 +659,18 @@ class Engine:
             ok = ok and s_ok
         elif sync and info.get("auto") is False:
             done.append("automatic time is off on this PC, so it was not synced")
+        # Since 1.4.8: what the time server says now, so the log tells the truth.
+        if hasattr(self.p, "server_offset"):
+            try:
+                off = float(self.p.server_offset())
+                run.update(server_off=round(off, 1), server_error="", server_up=up)
+                if abs(off) > SERVER_LIMIT:
+                    done.append(f"the time server says this PC's clock is {describe_offset(off)} the correct time"
+                                + (" even after syncing (Windows won't make a large correction itself)"
+                                   if sync and (cfg or info.get("auto")) and ok else ""))
+                    ok = ok and not (sync and (cfg or info.get("auto")))
+            except (OSError, ValueError) as e:
+                run.update(server_off=None, server_error=str(e)[:200], server_up=up)
         msg = "; ".join(done)
         run.update(last_up=up, ok=ok, message=msg, at=self.now().timestamp())
         if (ok and sync) or up >= CLOCK_BOOT_WINDOW:

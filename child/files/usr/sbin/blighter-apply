@@ -765,6 +765,11 @@ class LinuxPC:
                 return True, ""
         return False, "no time server answered yet"
 
+    def server_offset(self):
+        # since 1.4.8: how far out the clock is, straight from the time server
+        # this OS uses by default (for the log and the parent app; changes nothing)
+        return lockout.sntp_offset("ntp.ubuntu.com")
+
     def set_clock(self, ts):
         code, text = run(["date", "-u", "-s", "@%.3f" % float(ts)])
         return code == 0, text[-200:]
