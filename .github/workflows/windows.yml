@@ -309,6 +309,8 @@ jobs:
             Get-ChildItem C:\Users -Directory -Filter "blighter*" | ForEach-Object { Get-ChildItem $_.FullName -Force -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { "  $($_.FullName)" } }
             Get-CimInstance Win32_UserProfile | Where-Object LocalPath -like "*blighter*" | ForEach-Object { "  profile: $($_.SID) loaded=$($_.Loaded)" }
             Get-ChildItem Registry::HKEY_USERS | ForEach-Object { "  loaded hive: $($_.PSChildName)" }
+            Get-CimInstance Win32_Process | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue; if ($o.User -like "blighter*") { "  process as blighter: $($_.Name) $($_.ProcessId)" } }
+            Get-Service | Where-Object { $_.Status -eq "Running" } | ForEach-Object { $a = (Get-CimInstance Win32_Service -Filter "Name='$($_.Name)'").StartName; if ($a -like "*blighter*") { "  service as blighter: $($_.Name)" } }
             Get-Content C:\Windows\Temp\Blighter-Remove.log -Tail 40 -ErrorAction SilentlyContinue
           }
           if ($bad) { $bad | ForEach-Object { Write-Host "NOT RESTORED: $_" }; throw "$($bad.Count) difference(s) after removal" }
@@ -884,7 +886,15 @@ jobs:
           } else {
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\BlighterChild\blighter-setup.ps1 -Remove -Yes
           }
-          Start-Sleep -Seconds 15
+          # The uninstaller hands over to a copy of itself and returns at once:
+          # wait for the removal script to finish (up to 3 minutes), not a fixed 15 s.
+          Start-Sleep -Seconds 5
+          for ($i = 0; $i -lt 60; $i++) {
+            $busy = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*blighter-setup.ps1*" -or $_.Name -like "_iu*" -or $_.Name -like "unins*" }
+            if (-not $busy) { break }
+            Start-Sleep -Seconds 3
+          }
+          Write-Host "removal finished after about $(5 + 3 * $i) s"
           if (Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -like "Blighter Child*" }) { throw "Settings > Apps entry left" }
           if (Test-Path "${env:ProgramFiles}\Blighter Child") { throw "Program Files\Blighter Child left" }
           if (-not (Select-String C:\Squid\etc\squid\squid.conf -Pattern "OTHER-PROGRAM-CONFIG" -Quiet)) { throw "other program's squid.conf not put back" }
