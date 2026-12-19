@@ -304,6 +304,12 @@ jobs:
           if (Test-Path C:\ProgramData\BlighterChild) { $bad += "C:\ProgramData\BlighterChild left" }
           Invoke-WebRequest https://example.com -NoProxy -TimeoutSec 30 | Out-Null
           Write-Host "OK: direct web access works again after removal"
+          if ($bad -match "profile folder") {
+            Write-Host "--- what is in the leftover profile folder, and the removal log:"
+            Get-ChildItem C:\Users -Directory -Filter "blighter*" | ForEach-Object { Get-ChildItem $_.FullName -Force -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { "  $($_.FullName)" } }
+            Get-CimInstance Win32_UserProfile | Where-Object LocalPath -like "*blighter*" | ForEach-Object { "  profile: $($_.SID) loaded=$($_.Loaded)" }
+            Get-Content C:\Windows\Temp\Blighter-Remove.log -Tail 40 -ErrorAction SilentlyContinue
+          }
           if ($bad) { $bad | ForEach-Object { Write-Host "NOT RESTORED: $_" }; throw "$($bad.Count) difference(s) after removal" }
           Write-Host "OK: PC settings match the state recorded before setup"
           '@ | Set-Content "$env:RUNNER_TEMP\compare.ps1"
