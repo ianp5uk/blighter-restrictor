@@ -7,7 +7,7 @@ build the packages (Linux and Windows).
 
 # Blighter Restrictor 1.4.8
 
-## WHat is it?
+## What is it?
 Monitor and restrict your children's web access on their Linux or Windows 10/11 PCs.
 The parent app (Linux or Windows) connects to each child's PC over the home network to
 apply rules (filters) to determine what your child can access. You can see which websites
@@ -60,6 +60,47 @@ There are apps for both Windows (10/11) & Linux (Ubuntu 26.04; other Debian-base
 systems may work but aren't tested). You can work cross
 platform. I.e., Linux parent - Windows child and vice versa.
 
+### Setup will:
+* **before changing anything else**, creates a Windows restore point called
+  *Before Blighter Restrictor*. It switches on System Protection for C: if it's
+  off. It also saves the PC's current settings in
+  `C:\ProgramData\BlighterChild\state\pre-install.json`: firewall defaults,
+  browser proxy policies, the child's own proxy setting, and whether OpenSSH,
+  Squid and the `blighter` account already existed.
+* downloads and installs **Squid for Windows** (Diladele, Squid 7.8) if it's
+  missing, and locks `C:\Squid` so only administrators can change it.
+  Folders made at the root of C: are otherwise changeable by every signed-in
+  user, which would let a child edit the filter.
+* copies the helper, with its own private copy of Python, to
+  `C:\ProgramData\BlighterChild` (locked the same way)
+* creates the hidden `blighter` administrator account and switches on
+  Windows' own **OpenSSH Server**
+* saves the existing `squid.conf` as `squid.conf.pre-blighter-<date>` and
+  installs its own. Squid for Windows can't read Windows' DNS settings, so
+  it uses 1.1.1.1 and 8.8.8.8. To use others, run
+  `blighter-setup.ps1 -DnsServers "9.9.9.9 149.112.112.112"`.
+* sets up the **whole-PC firewall**. Outgoing traffic is blocked by
+  default. Only Squid, Windows' own services (DNS, DHCP, time, Windows
+  Update, Defender, network check, Microsoft account sign-in, Edge updates),
+  ping, UDP 1541-1544, 19294-19344 and 50000-65535 (Discord voice), the home network (printers,
+  NAS...) and, under Filtered, the mode's direct ports (see *No bypass by
+  changing proxy settings* above) can go out. All other "allow
+  outgoing" rules (Store apps, Xbox, games) are switched off, and their names
+  are recorded so removal can switch them back on. Under the Controls tab's
+  *Open all* (since 1.4.1) outgoing traffic is allowed by default instead,
+  so everything can go out; Filtered and Block all block it again.
+* allows incoming SSH only from the local network or the recorded home
+  network (even with home network access off), and only while Windows
+  calls the network **Private**. If the home Wi-Fi is set to *Public*, setup
+  offers to change it.
+* points the child's proxy setting, and the Edge, Chrome, Brave, Vivaldi and
+  Firefox proxy
+  policies, at Squid (127.0.0.1:3128), and greys out Windows' proxy page
+* adds a scheduled task, **Blighter Restrictor\Enforce**. As SYSTEM, at start-up,
+  at every log-on and every 10 minutes, it repairs the firewall and proxy
+  settings and restarts Squid or SSH if they've stopped. A second task starts
+  a new Squid log each night (14 old logs are kept).
+
 ## Windows Install
 On your machine:
 - Download the parent app you need from https://software.sumtrol.uk/blighter-restrictor/
@@ -100,6 +141,15 @@ Other Debian-based systems may work but aren't tested.
 sudo apt install ./blighter-child_1.4.7_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
+
+Later, as a parent on the child's Linux PC:
+* `sudo blighter-setup --details` shows the current address again and checks
+  and repairs the connection (SSH, the sudo rule, the firewall, Squid). The
+  PC's SSH host keys are kept; only missing ones are created.
+* `sudo blighter-setup --password` changes the `blighter` password (then enter
+  the new one in the parent app with *Edit*).
+
+
 
 ## Other Linux OS
 It has only been tested on Ubuntu 26.04. It may work with some help
@@ -180,53 +230,6 @@ That will get more formal support.
   to let the child use it doesn't want it blocked. But frankly in this case
   the app's value is questionable. But it's free ...
 
-
-## 1. Install the parent app (first)
-
-**Ubuntu:** `sudo apt install ./blighter-restrictor_1.4.8_all.deb`, then start
-*Blighter Restrictor* from the app menu (or run `blighter-restrictor`).
-
-**Windows:** run `BlighterRestrictor-Setup-1.4.8.exe` (see "Building for
-Windows" below). The installers are signed by Ian Packer. While the
-certificate is new, Windows SmartScreen may still show a warning for early
-downloads: check it names Ian Packer as the publisher, then click
-*More info → Run anyway*.
-
-On first start it shows a short *Getting started* note (also under *Help*).
-
-## 2a. Set up a child's Linux PC
-
-Do this as an administrator on the child's PC. The child's own account
-should ideally **not** be an administrator. Supported: Ubuntu 26.04.
-Other Debian-based systems may work but aren't tested.
-
-```bash
-sudo apt install ./blighter-child_1.4.8_all.deb     # also installs squid, openssh-server, nftables if missing
-sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
-```
-
-The first time, setup asks you to confirm that the parent app is already
-installed on your own PC. It then asks you to choose a password for the
-**blighter** admin account (you enter it in the parent app). It then:
-* saves the existing `/etc/squid/squid.conf` as `squid.conf.pre-blighter-<date>` and installs its own
-* allows SSH password login for the `blighter` account only, and switches SSH on
-* starts the child-only firewall (`blighter-firewall.service`, started at every boot)
-* switches on the login times check (`blighter-login.timer`, every minute; since 1.4.0)
-* sets the desktop proxy to 127.0.0.1:3128 and locks it
-* makes the Discord launcher (.deb or snap) use the proxy, if Discord is installed
-
-At the end it shows the **address to enter in the parent app** (the PC's
-home-network address), with the child's username and the admin login. Keep the
-PC switched on and on the home network until the parent app has connected. The
-child must log out and back in once.
-
-Later, as a parent on the child's PC:
-* `sudo blighter-setup --details` shows the current address again and checks
-  and repairs the connection (SSH, the sudo rule, the firewall, Squid). The
-  PC's SSH host keys are kept; only missing ones are created.
-* `sudo blighter-setup --password` changes the `blighter` password (then enter
-  the new one in the parent app with *Edit*).
-
 Notes:
 * Discord is allowed by default; switch it off or on in the parent app (Filters
   tab, *Allow Discord*).
@@ -237,77 +240,6 @@ Notes:
   before changing anything and asks whether to replace Squid's settings (add
   `--replace-squid` to skip the question).  The old `squid.conf` is saved and put
   back on removal.
-* To undo everything: `sudo blighter-setup --remove` (or `sudo apt remove blighter-child`).
-  Since 1.4.7, if Squid was installed for Blighter, `--remove` offers to remove
-  Squid and its activity log too (default yes; Blighter's package goes with it).
-  `apt remove blighter-child` deletes the activity log and shows the command to
-  remove Squid. A Squid that was there before Blighter is never removed; only
-  its activity log is offered for deletion. If `squid.conf` was changed after
-  Blighter wrote it, the changed file is kept as
-  `squid.conf.blighter-removed-<date>` before the earlier one is put back.
-
-## 2b. Set up a child's Windows 10/11 PC
-
-Use 64-bit Windows 10 or 11 (Home or Pro). Sign in to a **parent
-administrator account** on the child's PC, not the child's account.
-
-1. Install the parent app on your own PC first (section 1). The installer's
-   first page asks you to confirm this.
-2. Copy `BlighterChild-Setup-1.4.8.exe` to the child's PC.
-3. Double-click the setup exe and follow the directions.
-4. It may take a while on some steps, do not give up unless sure it's failed.
-5. Pick the child's account from the list, then
-   choose a password (10+ characters) for the hidden **blighter**
-   administrator account. You enter this password in the parent app.
-
-While it runs, each step shows how long it usually takes and, afterwards, how
-long it took. Slow steps print an indicator line every 30 seconds, and
-the PC is kept awake. If setup stops part-way, through an error, it offers
-to undo what it has done so far (the default is yes). If the PC is switched
-off part-way, running setup again offers to finish or undo, and the parent
-app's PC tab warns that setup didn't finish. To update a PC from an earlier
-version, run the new setup over the top. Its saved "before" state is kept.
-
-Setup then:
-* **before changing anything else**, creates a Windows restore point called
-  *Before Blighter Restrictor*. It switches on System Protection for C: if it's
-  off. It also saves the PC's current settings in
-  `C:\ProgramData\BlighterChild\state\pre-install.json`: firewall defaults,
-  browser proxy policies, the child's own proxy setting, and whether OpenSSH,
-  Squid and the `blighter` account already existed.
-* downloads and installs **Squid for Windows** (Diladele, Squid 7.8) if it's
-  missing, and locks `C:\Squid` so only administrators can change it.
-  Folders made at the root of C: are otherwise changeable by every signed-in
-  user, which would let a child edit the filter.
-* copies the helper, with its own private copy of Python, to
-  `C:\ProgramData\BlighterChild` (locked the same way)
-* creates the hidden `blighter` administrator account and switches on
-  Windows' own **OpenSSH Server**
-* saves the existing `squid.conf` as `squid.conf.pre-blighter-<date>` and
-  installs its own. Squid for Windows can't read Windows' DNS settings, so
-  it uses 1.1.1.1 and 8.8.8.8. To use others, run
-  `blighter-setup.ps1 -DnsServers "9.9.9.9 149.112.112.112"`.
-* sets up the **whole-PC firewall**. Outgoing traffic is blocked by
-  default. Only Squid, Windows' own services (DNS, DHCP, time, Windows
-  Update, Defender, network check, Microsoft account sign-in, Edge updates),
-  ping, UDP 1541-1544, 19294-19344 and 50000-65535 (Discord voice), the home network (printers,
-  NAS...) and, under Filtered, the mode's direct ports (see *No bypass by
-  changing proxy settings* above) can go out. All other "allow
-  outgoing" rules (Store apps, Xbox, games) are switched off, and their names
-  are recorded so removal can switch them back on. Under the Controls tab's
-  *Open all* (since 1.4.1) outgoing traffic is allowed by default instead,
-  so everything can go out; Filtered and Block all block it again.
-* allows incoming SSH only from the local network or the recorded home
-  network (even with home network access off), and only while Windows
-  calls the network **Private**. If the home Wi-Fi is set to *Public*, setup
-  offers to change it.
-* points the child's proxy setting, and the Edge, Chrome, Brave, Vivaldi and
-  Firefox proxy
-  policies, at Squid (127.0.0.1:3128), and greys out Windows' proxy page
-* adds a scheduled task, **Blighter Restrictor\Enforce**. As SYSTEM, at start-up,
-  at every log-on and every 10 minutes, it repairs the firewall and proxy
-  settings and restarts Squid or SSH if they've stopped. A second task starts
-  a new Squid log each night (14 old logs are kept).
 
 **Warning - children who are administrators.** On many family PCs the child's
 account is an administrator, often because it was the first or only account.
