@@ -10,6 +10,7 @@
 # Each gets the GPL copyright file and THIRD-PARTY-NOTICES.txt in
 # /usr/share/doc/<package>/.
 # Usage: ./build-debs.sh      (needs dpkg-deb, run on Ubuntu/Debian)
+#        DEB_VERSION=1.4.8~test2 ./build-debs.sh   for a numbered test build
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -22,6 +23,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 VER=$(grep -oP '__version__ = "\K[^"]+' parent/blighter_parent/__init__.py)
+# Test builds (since 1.4.8): DEB_VERSION=1.4.8~test2 ./build-debs.sh - "~" sorts
+# before the release, so apt upgrades from the test build to 1.4.8 normally.
+VER=${DEB_VERSION:-$VER}
 OUT=dist
 BUILD=build
 rm -rf "$BUILD"
