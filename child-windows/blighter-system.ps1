@@ -32,6 +32,8 @@
 #     Windows sometimes works out "local subnet" wrongly after a cold start),
 #     and only when Windows calls the network "Private" (set your home Wi-Fi
 #     to Private).
+#   * The Microsoft Store, its purchase helper and the Xbox app may reach the
+#     PC itself (loopback exemption, since 1.4.8), so they can use Squid.
 #   * The child's own proxy setting, Windows' proxy page lock and the Edge,
 #     Chrome, Brave, Vivaldi and Firefox proxy policies all point at Squid
 #     (127.0.0.1:3128).
@@ -644,6 +646,49 @@ $RecordedNets = @("$($conf.HOME_NETS)" -split '\s+' | Where-Object { $_ -match '
 $HomeNets = @()
 if ($conf.HOME_NET_ALLOWED -ne "no") { $HomeNets = $RecordedNets }
 
+# ------------------------------------------------------- Store apps (1.4.8) ---
+# Packaged apps (the Microsoft Store, Xbox app...) run in a sandbox that by
+# default may not connect to the PC itself - so with the proxy at
+# 127.0.0.1:3128 the Store could not get out at all, even under Open all.
+# These named apps are allowed to reach the PC (Windows' "loopback
+# exemption"), so they use Squid like the browsers.  Only exemptions that
+# Blighter added are removed again (list in state\loopback-added.txt).
+$LoopbackApps = @("Microsoft.WindowsStore_8wekyb3d8bbwe", "Microsoft.StorePurchaseApp_8wekyb3d8bbwe",
+                  "Microsoft.GamingApp_8wekyb3d8bbwe")
+$LoopbackFile = Join-Path $StateDir "loopback-added.txt"
+
+function Get-LoopbackExempt {
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    $out = & CheckNetIsolation.exe LoopbackExempt -s 2>&1
+    $ErrorActionPreference = $old
+    return @($out | ForEach-Object { if ("$_" -match '^\s*Name:\s*(\S+)') { $Matches[1].ToLower() } })
+}
+
+function Enable-StoreLoopback {
+    $have = Get-LoopbackExempt
+    $added = @(Get-Content $LoopbackFile -ErrorAction SilentlyContinue | Where-Object { $_ })
+    foreach ($app in $LoopbackApps) {
+        if ($have -contains $app.ToLower()) { continue }
+        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        & CheckNetIsolation.exe LoopbackExempt -a "-n=$app" 2>&1 | Out-Null
+        $ErrorActionPreference = $old
+        if ((Get-LoopbackExempt) -contains $app.ToLower()) {
+            if ($added -notcontains $app) { $added += $app }
+            Write-BLog "Store apps: $app may now reach the web filter."
+        }
+    }
+    if ($added.Count) { Set-Content -Path $LoopbackFile -Value $added }
+}
+
+function Remove-StoreLoopback {
+    foreach ($app in @(Get-Content $LoopbackFile -ErrorAction SilentlyContinue | Where-Object { $_ })) {
+        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        & CheckNetIsolation.exe LoopbackExempt -d "-n=$app" 2>&1 | Out-Null
+        $ErrorActionPreference = $old
+    }
+    Remove-Item $LoopbackFile -Force -ErrorAction SilentlyContinue
+}
+
 function Start-Filtering {
     Enable-Firewall $voice
     Enable-ProxyPolicies
@@ -653,6 +698,7 @@ function Start-Filtering {
     }
     Register-Tasks
     Confirm-Services
+    try { Enable-StoreLoopback } catch { Write-BLog "ERROR (Store apps): $($_.Exception.Message)" }
 }
 
 function Stop-Filtering($pre) {
@@ -662,6 +708,7 @@ function Stop-Filtering($pre) {
     Restore-FirewallDefaults $pre
     Restore-ProxyPolicies $pre
     Set-ChildProxy $conf.CHILD_SID $false $pre | Out-Null
+    Remove-StoreLoopback
 }
 
 switch ($Action) {
@@ -703,6 +750,7 @@ switch ($Action) {
             if ($conf.CHILD_SID -and (Test-Path "Registry::HKEY_USERS\$($conf.CHILD_SID)")) { Set-ChildProxy $conf.CHILD_SID $true | Out-Null }
         } catch { Write-BLog "ERROR (proxy): $($_.Exception.Message)" }
         try { Confirm-Services } catch { Write-BLog "ERROR (services): $($_.Exception.Message)" }
+        try { Enable-StoreLoopback } catch { Write-BLog "ERROR (Store apps): $($_.Exception.Message)" }
     }
     { $_ -in "options", "voice" } {
         # SSH stays on while switched off, so its addresses follow the settings now.
@@ -761,6 +809,7 @@ switch ($Action) {
         Disable-Firewall $pre
         Restore-ProxyPolicies $pre
         Set-ChildProxy $conf.CHILD_SID $false $pre | Out-Null
+        Remove-StoreLoopback
         Clear-Off
         Write-BLog "Blighter firewall and proxy removed; previous settings restored."
     }

@@ -306,6 +306,7 @@ jobs:
           if (Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name ProxySettings -ErrorAction SilentlyContinue) { $bad += "Edge policy left" }
           if (Test-Path HKLM:\SOFTWARE\Policies\Mozilla\Firefox\Proxy) { $bad += "Firefox policy left" }
           if (Test-Path C:\ProgramData\BlighterChild) { $bad += "C:\ProgramData\BlighterChild left" }
+          if (((CheckNetIsolation.exe LoopbackExempt -s) -join " ") -match "microsoft\.(windowsstore|storepurchaseapp|gamingapp)_8wekyb3d8bbwe") { $bad += "Store loopback exemption left" }
           Invoke-WebRequest https://example.com -NoProxy -TimeoutSec 30 | Out-Null
           Write-Host "OK: direct web access works again after removal"
           if ($bad) { $bad | ForEach-Object { Write-Host "NOT RESTORED: $_" }; throw "$($bad.Count) difference(s) after removal" }
@@ -402,6 +403,10 @@ jobs:
             if ($v -notmatch "127\.0\.0\.1:3128") { throw "ProxySettings policy missing under $k ($v)" }
           }
           Write-Host "OK: Brave and Vivaldi proxy policies set"
+          # 1.4.8: the Store may reach Squid on the PC (loopback exemption)
+          $lb = (CheckNetIsolation.exe LoopbackExempt -s) -join "`n"
+          if ($lb -notmatch "microsoft\.windowsstore_8wekyb3d8bbwe") { Write-Host $lb; throw "Store loopback exemption missing" }
+          Write-Host "OK: Store loopback exemption set ($(@(Get-Content C:\ProgramData\BlighterChild\state\loopback-added.txt) -join ', '))"
           if ($st.child_is_admin -ne $false) { throw "child_is_admin should be false" }
           $direct = $true
           try { Invoke-WebRequest https://example.com -NoProxy -TimeoutSec 15 | Out-Null } catch { $direct = $false }
