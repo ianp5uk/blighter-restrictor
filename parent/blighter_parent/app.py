@@ -424,7 +424,13 @@ class MainWindow(QMainWindow):
                 rep = clock_report(data.get("login"), sent, time.time(), c.name, data.get("platform", ""))
                 if rep["fix"]:
                     sent = time.time()
-                    res = remote.clock_set(time.time())
+                    try:
+                        res = remote.clock_set(time.time())
+                    except Exception as e:                  # since 1.4.8: say so, not silently
+                        print(f"clock fix failed: {c.name}: {e}", file=sys.stderr, flush=True)
+                        rep["problem"] = "clock fix failed"
+                        rep["fix"] = False
+                        return rep
                     rep = clock_report(res.get("login") or data.get("login"), sent, time.time(), c.name,
                                        data.get("platform", ""))
                     rep["fix"] = False

@@ -5,6 +5,8 @@
 # BlighterRestrictor.exe with PyInstaller (with the licence files of the
 # bundled Python packages in third-party-licenses), then (if Inno Setup 6 is
 # installed) wrap it into dist\BlighterRestrictor-Setup-<ver>.exe.
+# The exe carries windows\app.manifest (since 1.4.8: high-resolution screen
+# support declared, as Microsoft's certification kit expects).
 # Requirements: Python 3.11+ from python.org ("py" launcher), and optionally
 # Inno Setup 6 (https://jrsoftware.org/isdl.php) for the installer.
 # Usage (PowerShell, in the project folder):
@@ -56,6 +58,7 @@ if (-not (Test-Path $py3dll)) { throw "python3.dll not found in $base" }
     --hidden-import cryptography.hazmat.bindings._rust `
     --name BlighterRestrictor `
     --icon windows\blighter.ico `
+    --manifest windows\app.manifest `
     --paths parent `
     --add-data "parent\blighter_parent\icon.svg;blighter_parent" `
     --hidden-import keyring.backends.Windows `

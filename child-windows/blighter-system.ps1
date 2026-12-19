@@ -16,7 +16,8 @@
 #     list - ports 1-1023 except 80/443 (BR-Direct-TCP / -UDP).  Web traffic
 #     (80/443) always has to go through Squid, whichever program sends it.
 #   * Allowed out: squid.exe (the filter itself), Windows' own services
-#     (DNS, DHCP, time, Windows Update, Defender, network status check),
+#     (DNS, DHCP, time, Windows Update, Defender, SmartScreen (since 1.4.8),
+#     network status check),
 #     ping, and - unless switched off - UDP 1541-1544, 19294-19344 and 50000-65535 (Discord voice/video;
 #     always on under the parent app's Open all, never under Block all)
 #     and the home network (HOME_NETS in child.conf: printers, NAS drives...;
@@ -159,6 +160,10 @@ function Get-WantedRules([bool]$voice) {
         @{ Name = "BR-CryptSvc";     Display = "Blighter: certificate updates";         Program = $svchost; Service = "CryptSvc"; Protocol = "TCP"; RemotePort = @("80", "443") },
         @{ Name = "BR-wlidsvc";      Display = "Blighter: Microsoft account sign-in";   Program = $svchost; Service = "wlidsvc";  Protocol = "TCP"; RemotePort = "443" },
         @{ Name = "BR-Defender";     Display = "Blighter: Microsoft Defender";          Service = "WinDefend"; Protocol = "TCP"; RemotePort = @("80", "443") },
+        # SmartScreen's check of downloaded programs (since 1.4.8): it connects
+        # directly, not through Squid, so without this Windows said it couldn't
+        # reach SmartScreen and the malware check was lost.
+        @{ Name = "BR-SmartScreen";  Display = "Blighter: Microsoft Defender SmartScreen"; Program = "%SystemRoot%\System32\smartscreen.exe"; Protocol = "TCP"; RemotePort = "443" },
         @{ Name = "BR-EdgeUpdate";   Display = "Blighter: Edge updates";                Program = "${env:ProgramFiles(x86)}\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"; Protocol = "TCP"; RemotePort = @("80", "443") },
         @{ Name = "BR-Ping4";        Display = "Blighter: ping";                        Protocol = "ICMPv4" }
     )

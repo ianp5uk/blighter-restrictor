@@ -326,6 +326,45 @@ class EngineTests(unittest.TestCase):
         self.assertIn("not logged in", msg)
         self.assertIsNone(e.pending())
 
+    # ---- since 1.4.8 ----
+    def test_warnings_on_time_with_true_minutes(self):
+        """Each warning comes at its point (not up to 30 s early) and says 5, not 6."""
+        shown = []
+        self.pc.notify = lambda title, text: shown.append((self.pc.clock.t, text))
+        c = Clock(MON.replace(hour=20, minute=40))
+        e = self.engine(c)
+        e.set_schedule(sched())
+        self.run_minutes(e, c, 21)
+        self.assertEqual(len(shown), 3, shown)
+        lock = MON.replace(hour=21)
+        for (at, text), point, words in zip(shown, (900, 300, 60), ("15 minutes", "5 minutes", "1 minute ")):
+            left = (lock - at).total_seconds()
+            self.assertLessEqual(left, point + lockout.WARN_SLACK, (at, text))
+            self.assertGreater(left, point - 10, (at, text))
+            self.assertIn(words, text)
+
+    def test_warning_not_shown_twice_by_a_second_check(self):
+        """A minute check running in another process while the warning box is
+        still opening must not show the same warning again."""
+        c = Clock(MON.replace(hour=18))
+        e = self.engine(c)
+        real = self.pc.notify
+        def notify(title, text, depth=[0]):
+            real(title, text)
+            if depth[0] == 0:
+                depth[0] += 1
+                lockout.Engine(self.pc, now=c, sleep=c.sleep)._once()   # the other process
+                depth[0] -= 1
+        self.pc.notify = notify
+        e.set_pending("logout", 15)
+        self.assertEqual(len(self.pc.notes), 1, self.pc.notes)
+        e.cancel_pending()
+        self.pc.notes.clear()
+        c.t = MON.replace(hour=18, minute=20)                       # login time ends 18:35
+        e._write(lockout.SCHEDULE_FILE, sched(days=[[["07:00", "18:35"]]] * 7))
+        e._once()
+        self.assertEqual(len(self.pc.notes), 1, self.pc.notes)     # the 15-minute lock warning, once
+
     # ---- since 1.4.3 ----
     def test_slow_warning_box_does_not_delay_lockout(self):
         """Showing the box takes seconds on Windows: the lock must still come on time."""

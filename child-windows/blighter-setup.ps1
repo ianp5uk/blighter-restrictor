@@ -525,10 +525,25 @@ if ($Remove) {
         $ours = -not ($pre -and $pre.admin_exists)
         if (Ask "Delete the '$Admin' administrator account?" $(if ($ours) { "y" } else { "n" })) {
             $sid = (Get-LocalUser -Name $Admin).SID.Value
+            # Since 1.4.8: make sure the profile folder (C:\Users\blighter) goes
+            # too.  It is left behind when Windows still has it in use (e.g. an
+            # SSH session that has only just closed), so the account's programs
+            # are stopped first, then the folder and its registry entry are
+            # removed directly if Windows' own profile removal didn't.
+            $prof = Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object { $_.SID -eq $sid }
+            $profPath = if ($prof) { $prof.LocalPath } else { $null }
+            Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$Admin" } |
+                Stop-Process -Force -ErrorAction SilentlyContinue
             Remove-LocalUser -Name $Admin
-            Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object { $_.SID -eq $sid } |
-                Remove-CimInstance -ErrorAction SilentlyContinue
-            Write-Host "Account '$Admin' and its profile deleted."
+            if ($prof) { $prof | Remove-CimInstance -ErrorAction SilentlyContinue }
+            if ($profPath -and (Test-Path $profPath)) {
+                Start-Sleep -Seconds 3
+                Remove-Item -LiteralPath $profPath -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Recurse -Force -ErrorAction SilentlyContinue
+            if ($profPath -and (Test-Path $profPath)) {
+                Warn "The account is deleted, but its folder $profPath is still in use - restart the PC and delete it."
+            } else { Write-Host "Account '$Admin' and its profile deleted." }
         } else { Warn "Account '$Admin' kept - it is an administrator; change its password or delete it later." }
         if (-not ($pre -and $pre.admin_hidden_value)) {
             Remove-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name $Admin -ErrorAction SilentlyContinue

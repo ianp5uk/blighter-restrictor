@@ -38,6 +38,11 @@
 #   for (since 1.4.3 the lock moment itself, not the time after the warning
 #   box appeared - which on Windows is seconds later and made the warnings
 #   start again and the lockout come late).
+# Warnings (since 1.4.8): each is shown at its point (within WARN_SLACK
+# seconds, not up to 30 s early) and gives the minutes left rounded, not
+# rounded up ("5 minutes", not 6); it is recorded as shown BEFORE the box
+# opens, so a minute check running at the same moment in another process
+# can't show it a second time.
 #
 # Safety rules (Engine.tick):
 #   * only the recorded child account is ever locked, never an administrator
@@ -100,10 +105,17 @@ CLOCKRUN_FILE = "clockrun.json"  # when the clock was last checked, and how it w
 CLOCK_BOOT_WINDOW = 600       # seconds after start: retry the sync every minute until it works
 CLOCK_EVERY = 3600            # seconds: then hourly
 ANNOUNCE_SLACK = 60           # seconds: a lock moment within this of "announced" was warned for
+WARN_SLACK = 3                # seconds: a warning point counts as reached this much early (1.4.8)
 
 
 def empty_schedule():
     return {"enabled": False, "days": [[] for _ in DAYS], "warn": 15, "at_lock": "logout"}
+
+
+def _minutes(remaining):
+    """Whole minutes for a warning's text (since 1.4.8 rounded, not rounded
+    up: at the 5-minute point it says 5, not 6)."""
+    return max(1, round(remaining / 60))
 
 
 def thresholds(warn):
@@ -613,7 +625,10 @@ class Engine:
     def _due_warning(self, remaining, warn, sent):
         """The warning to show now (seconds point), or None."""
         pts = thresholds(warn)
-        current = [t for t in pts if remaining <= t + 30]
+        # Since 1.4.8 within WARN_SLACK of the point (was 30 s: warnings came
+        # up to half a minute early); the tick wakes for each point, so a few
+        # seconds is enough, and a point already passed still shows (late).
+        current = [t for t in pts if remaining <= t + WARN_SLACK]
         if not current:
             return None
         t = min(current)
@@ -631,30 +646,36 @@ class Engine:
         if t is None:
             return
         # No clock time in the text: the PC's clock may be wrong (the count isn't).
-        mins = max(1, math.ceil((remaining - 1) / 60))
+        mins = _minutes(remaining)
         verb = ACTION_WORDS[pend["action"]]
         what = (f"This PC will {verb} in {mins} minute{'s' if mins != 1 else ''}."
                 if pend["action"] != "logout" else
                 f"Blighter will log you out in {mins} minute{'s' if mins != 1 else ''}.")
-        self._notify(what + "  Save your work now.")
+        # Recorded BEFORE showing it (since 1.4.8): showing takes seconds on
+        # Windows, and a minute check running meanwhile in another process
+        # showed the same warning again.
         pend["sent"] = sorted(set(pend.get("sent", [])) | {p for p in thresholds(pend.get("warn", 0)) if p >= t})
         self._write(PENDING_FILE, pend)
+        self._notify(what + "  Save your work now.")
 
     def _warn_lock(self, ls, key, lock_at, remaining, sched, unlock_text):
         sent = ls.get("sent", {}).get(key, [])
         t = self._due_warning(remaining, sched["warn"], sent)
         if t is None:
             return
-        mins = max(1, math.ceil((remaining - 1) / 60))
+        mins = _minutes(remaining)
         at = (self.now() + dt.timedelta(seconds=remaining)).strftime("%H:%M")
         then = "the PC will shut down" if sched["at_lock"] == "shutdown" else "you will be logged out"
         again = f"  You can log in again at {unlock_text}." if unlock_text else ""
-        self._notify(f"Login time ends in {mins} minute{'s' if mins != 1 else ''} (at {at}).  "
-                     f"Save your work - {then}.{again}")
         ls["sent"] = {key: sorted(set(sent) | {p for p in thresholds(sched["warn"]) if p >= t})}
         # The lock moment itself - NOT "now + remaining" after the warning,
         # which is seconds later on Windows (showing the box takes time).
         ls["announced"] = lock_at.timestamp()
+        # Saved BEFORE showing it (since 1.4.8), so a minute check running at
+        # the same time in another process doesn't show it a second time.
+        self._write(LOCKSTATE_FILE, ls)
+        self._notify(f"Login time ends in {mins} minute{'s' if mins != 1 else ''} (at {at}).  "
+                     f"Save your work - {then}.{again}")
 
     # the minute check
     def tick(self, max_seconds=58):

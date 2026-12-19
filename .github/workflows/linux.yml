@@ -1,0 +1,57 @@
+# -----------------------------------------------------------------------------
+# Blighter Restrictor - Ubuntu packages on GitHub Actions (since 1.4.8).
+# Purpose: on every push (or on demand), in a clean Ubuntu 26.04 container -
+# the one Linux system Blighter supports - build both .deb packages with
+# build-debs.sh, install the parent app's package with apt (so it gets
+# Ubuntu's own Python and PySide6, exactly as a user's PC does) and start it
+# with --self-test on Qt's offscreen display.  It must log "shield icon: ok"
+# and "self-test: window shown".  This catches a parent app that can't start
+# with Ubuntu's packages (as 1.4.7's first QtSvg fix did) before anyone
+# installs it.  The child package is installed too (its dependencies must
+# resolve), but its setup is not run here (no systemd in a container).
+# Both packages are kept as the "Ubuntu-packages" artifact.
+#
+# Copyright (C) 2026 Ian Packer
+# SPDX-License-Identifier: GPL-3.0-or-later
+# This program is free software: you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by the Free
+# Software Foundation, either version 3 of the License, or (at your option)
+# any later version.  It is distributed WITHOUT ANY WARRANTY; see the
+# LICENSE file or <https://www.gnu.org/licenses/> for details.
+# -----------------------------------------------------------------------------
+name: Ubuntu packages
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  ubuntu-2604:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the .deb packages
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dpkg-dev >/dev/null
+          bash build-debs.sh
+          ls -l dist/*.deb
+      - name: Install and start the parent app with Ubuntu's own PySide6
+        run: |
+          ver=$(grep -oP '__version__ = "\K[^"]+' parent/blighter_parent/__init__.py)
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./dist/blighter-restrictor_${ver}_all.deb >/dev/null
+          export HOME=$(mktemp -d) QT_QPA_PLATFORM=offscreen
+          timeout 60 /usr/bin/blighter-restrictor --self-test 2>&1 | tee start.log
+          grep -q "shield icon: ok" start.log || { echo "the shield did not draw"; exit 1; }
+          grep -q "self-test: window shown" start.log || { echo "the window did not open"; exit 1; }
+          echo "OK: parent app $ver starts on Ubuntu 26.04 with the system's PySide6"
+      - name: Install the child package (dependencies resolve)
+        run: |
+          ver=$(grep -oP '__version__ = "\K[^"]+' parent/blighter_parent/__init__.py)
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./dist/blighter-child_${ver}_all.deb >/dev/null
+          dpkg -s blighter-child | grep -E "^(Status|Version):"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ubuntu-packages
+          path: dist/*.deb
+          if-no-files-found: error

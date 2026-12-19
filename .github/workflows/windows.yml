@@ -292,6 +292,7 @@ jobs:
           if (Get-NetFirewallRule -Group "Blighter Restrictor" -ErrorAction SilentlyContinue) { $bad += "Blighter firewall rules left" }
           if (Get-ScheduledTask -TaskPath "\Blighter Restrictor\" -ErrorAction SilentlyContinue) { $bad += "scheduled tasks left" }
           if (Get-LocalUser blighter -ErrorAction SilentlyContinue) { $bad += "blighter account left" }
+          if (Get-ChildItem C:\Users -Directory -Filter "blighter*" -ErrorAction SilentlyContinue) { $bad += "blighter profile folder left: $((Get-ChildItem C:\Users -Directory -Filter 'blighter*').Name -join ',')" }
           $sshd = Get-Service sshd -ErrorAction SilentlyContinue
           if (-not $before.sshd -and $sshd -and ($sshd.Status -eq "Running" -or "$($sshd.StartType)" -ne "Disabled")) { $bad += "sshd still running/enabled: $($sshd.Status) $($sshd.StartType)" }
           if (-not $before.sshd -and (Get-NetFirewallRule -Name OpenSSH-Server-In-TCP -ErrorAction SilentlyContinue | Where-Object Enabled -eq "True")) { $bad += "OpenSSH firewall rule left on" }

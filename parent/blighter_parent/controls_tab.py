@@ -68,6 +68,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton,
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+import html
 import sys
 import time
 from datetime import datetime
@@ -894,7 +895,14 @@ class ControlsTab(QWidget):
                 self._show_clock(child, res["login"], *res["_times"], allow_fix=False)
 
         def err(msg):
+            # Since 1.4.8 also in the clock notice and the list, not only the status bar.
+            print(f"clock fix failed: {child.name}: {msg}", file=sys.stderr, flush=True)
             self.status.emit(f"{child.name}: could not set the clock: {msg}")
+            if child is self.child:
+                self.clock_label.setText(self.clock_label.text()
+                                         + f"<br><b>Could not set {child.name}'s clock:</b> {html.escape(str(msg))}")
+                self.clock_label.show()
+            self.clock_known.emit(child.id, "clock fix failed")
 
         def call():
             remote = self.remotes.get(child)
