@@ -890,7 +890,7 @@ jobs:
           # wait for the removal script to finish (up to 3 minutes), not a fixed 15 s.
           Start-Sleep -Seconds 5
           for ($i = 0; $i -lt 60; $i++) {
-            $busy = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*blighter-setup.ps1*" -or $_.Name -like "_iu*" -or $_.Name -like "unins*" }
+            $busy = Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)" -like "*blighter-setup*" -or "$($_.CommandLine)" -like "*blighter-remove*" -or $_.Name -like "_iu*" -or $_.Name -like "unins*" }
             if (-not $busy) { break }
             Start-Sleep -Seconds 3
           }

@@ -541,7 +541,12 @@ if ($Remove) {
             # try again for up to about 30 s.
             for ($i = 0; $profPath -and (Test-Path $profPath) -and $i -lt 10; $i++) {
                 foreach ($h in @("HKU\${sid}_Classes", "HKU\$sid")) {
-                    if (Test-Path "Registry::HKEY_USERS\$($h.Substring(4))") { & reg.exe unload $h 2>&1 | Out-Null }
+                    if (Test-Path "Registry::HKEY_USERS\$($h.Substring(4))") {
+                        # reg.exe's "access denied" must not stop the removal ($ErrorActionPreference is Stop)
+                        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+                        & reg.exe unload $h 2>&1 | Out-Null
+                        $ErrorActionPreference = $old
+                    }
                 }
                 Remove-Item -LiteralPath $profPath -Recurse -Force -ErrorAction SilentlyContinue
                 if (Test-Path $profPath) { Start-Sleep -Seconds 3 }
