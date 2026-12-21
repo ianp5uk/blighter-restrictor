@@ -36,7 +36,11 @@ def _run():
             sys.stderr = log
         if sys.stdout is None:
             sys.stdout = log
-        log.write("starting\n")
+        try:
+            from blighter_parent import __version__, release_kind
+            log.write(f"starting {__version__} {release_kind()}".rstrip() + "\n")
+        except Exception:
+            log.write("starting\n")
     if "--self-test" in sys.argv and log:
         import faulthandler
         faulthandler.dump_traceback_later(25, exit=True, file=log)

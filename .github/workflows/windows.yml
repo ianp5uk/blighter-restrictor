@@ -84,6 +84,7 @@ jobs:
           if (Test-Path $dir) { Get-ChildItem $dir; Get-ChildItem $dir -Filter *.log | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName } } else { Write-Host "no settings folder" }
           if (-not $done) { $p.Kill(); throw "exe did not exit" }
           if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
+          if (-not (Select-String "$dir\startup.log" -Pattern "Setup installer release" -Quiet)) { throw "startup.log does not say Setup installer release" }
           Write-Host "Self-test passed"
       - name: Install SSL.com CodeSignTool
         if: ${{ inputs.sign }}
@@ -126,6 +127,7 @@ jobs:
           $line = $found | ForEach-Object { Get-Content $_.FullName } | Select-String "shield icon:" | Select-Object -Last 1
           Write-Host "Packaged app log: $line"
           if (-not $line -or "$line" -notmatch "shield icon: ok") { throw "the shield icon did not draw in the packaged app" }
+          if (-not ($found | ForEach-Object { Get-Content $_.FullName } | Select-String "MSIX packaged release")) { throw "the packaged app's log does not say MSIX packaged release" }
           if (-not (Test-Path dist\msix-layout\resources.pri)) { throw "resources.pri missing" }
           $p | Stop-Process -Force
           Remove-AppxPackage $pkg.PackageFullName

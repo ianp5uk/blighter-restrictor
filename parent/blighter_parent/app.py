@@ -95,7 +95,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
                                QPlainTextEdit, QProgressBar, QPushButton, QSplitter,
                                QTableView, QTabWidget, QVBoxLayout, QWidget)
 
-from . import APP_NAME, COPYRIGHT, LICENSE_NAME, __version__, style
+from . import APP_NAME, COPYRIGHT, LICENSE_NAME, __version__, release_kind, style
 from . import discovery
 from .activity_tab import ActivityTab
 from .collector import Collector
@@ -772,7 +772,8 @@ class MainWindow(QMainWindow):
                           "that licence (<a href='https://www.gnu.org/licenses/gpl-3.0.html'>"
                           "gnu.org/licenses/gpl-3.0</a>); anyone who distributes it must also "
                           "provide the complete source code.<br><br>Settings: "
-                          f"{self.store.path}")
+                          f"{self.store.path}"
+                          + (f"<br><br><small style='color:gray'>{release_kind()}</small>" if release_kind() else ""))
 
     def _place_brand(self):
         self.brand.place(self.menuBar(), self.tabs.tabBar())
