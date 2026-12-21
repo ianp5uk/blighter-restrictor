@@ -277,6 +277,7 @@ jobs:
           $before = [ordered]@{
             profiles = @(Get-NetFirewallProfile -PolicyStore PersistentStore | ForEach-Object { "$($_.Name)=$($_.Enabled)/$($_.DefaultOutboundAction)" })
             outbound_allow_on = @(Get-NetFirewallRule -Direction Outbound -Action Allow -Enabled True | Where-Object { $_.Group -ne "Blighter Restrictor" }).Count
+            loopback = @(CheckNetIsolation.exe LoopbackExempt -s | Select-String "Name:").Count
             sshd = [bool](Get-Service sshd -ErrorAction SilentlyContinue)
             squid = (Test-Path C:\Squid)
           }
@@ -306,7 +307,8 @@ jobs:
           if (Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name ProxySettings -ErrorAction SilentlyContinue) { $bad += "Edge policy left" }
           if (Test-Path HKLM:\SOFTWARE\Policies\Mozilla\Firefox\Proxy) { $bad += "Firefox policy left" }
           if (Test-Path C:\ProgramData\BlighterChild) { $bad += "C:\ProgramData\BlighterChild left" }
-          if (((CheckNetIsolation.exe LoopbackExempt -s) -join " ") -match "microsoft\.(windowsstore|storepurchaseapp|gamingapp)_8wekyb3d8bbwe") { $bad += "Store loopback exemption left" }
+          $lbn = @(CheckNetIsolation.exe LoopbackExempt -s | Select-String "Name:").Count
+          if ($lbn -ne $before.loopback) { $bad += "packaged-app loopback exemptions: $lbn vs $($before.loopback) before" }
           Invoke-WebRequest https://example.com -NoProxy -TimeoutSec 30 | Out-Null
           Write-Host "OK: direct web access works again after removal"
           if ($bad) { $bad | ForEach-Object { Write-Host "NOT RESTORED: $_" }; throw "$($bad.Count) difference(s) after removal" }
@@ -404,12 +406,12 @@ jobs:
           }
           Write-Host "OK: Brave and Vivaldi proxy policies set"
           # 1.4.8: the Store may reach Squid on the PC (loopback exemption)
-          # (only where the Store is installed - GitHub's Windows Server runners have none)
-          $lb = (CheckNetIsolation.exe LoopbackExempt -s) -join "`n"
-          if (Get-AppxPackage -AllUsers -Name Microsoft.WindowsStore -ErrorAction SilentlyContinue) {
-            if ($lb -notmatch "microsoft\.windowsstore_8wekyb3d8bbwe") { Write-Host $lb; throw "Store loopback exemption missing" }
-            Write-Host "OK: Store loopback exemption set ($(@(Get-Content C:\ProgramData\BlighterChild\state\loopback-added.txt) -join ', '))"
-          } else { Write-Host "NOTE: no Microsoft Store on this runner - loopback exemption not testable here" }
+          # (every installed packaged app; GitHub's Windows Server runners have a few system ones)
+          $pk = @(Get-AppxPackage -AllUsers | Select-Object -ExpandProperty PackageFamilyName -Unique).Count
+          $lbn = @(CheckNetIsolation.exe LoopbackExempt -s | Select-String "Name:").Count
+          Write-Host "packaged apps: $pk, loopback exemptions: $lbn, added by Blighter: $(@(Get-Content C:\ProgramData\BlighterChild\state\loopback-added.txt -ErrorAction SilentlyContinue).Count)"
+          if ($pk -and -not $lbn) { throw "no packaged app has the loopback exemption" }
+          Write-Host "OK: packaged apps may reach Squid"
           if ($st.child_is_admin -ne $false) { throw "child_is_admin should be false" }
           $direct = $true
           try { Invoke-WebRequest https://example.com -NoProxy -TimeoutSec 15 | Out-Null } catch { $direct = $false }

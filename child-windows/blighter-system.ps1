@@ -32,8 +32,9 @@
 #     Windows sometimes works out "local subnet" wrongly after a cold start),
 #     and only when Windows calls the network "Private" (set your home Wi-Fi
 #     to Private).
-#   * The Microsoft Store, its purchase helper and the Xbox app may reach the
-#     PC itself (loopback exemption, since 1.4.8), so they can use Squid.
+#   * Every installed packaged app (the Microsoft Store, sign-in, Xbox,
+#     Store games...) may reach the PC itself (loopback exemption, since
+#     1.4.8), so they can use Squid.
 #   * The child's own proxy setting, Windows' proxy page lock and the Edge,
 #     Chrome, Brave, Vivaldi and Firefox proxy policies all point at Squid
 #     (127.0.0.1:3128).
@@ -647,14 +648,13 @@ $HomeNets = @()
 if ($conf.HOME_NET_ALLOWED -ne "no") { $HomeNets = $RecordedNets }
 
 # ------------------------------------------------------- Store apps (1.4.8) ---
-# Packaged apps (the Microsoft Store, Xbox app...) run in a sandbox that by
-# default may not connect to the PC itself - so with the proxy at
-# 127.0.0.1:3128 the Store could not get out at all, even under Open all.
-# These named apps are allowed to reach the PC (Windows' "loopback
-# exemption"), so they use Squid like the browsers.  Only exemptions that
-# Blighter added are removed again (list in state\loopback-added.txt).
-$LoopbackApps = @("Microsoft.WindowsStore_8wekyb3d8bbwe", "Microsoft.StorePurchaseApp_8wekyb3d8bbwe",
-                  "Microsoft.GamingApp_8wekyb3d8bbwe")
+# Packaged apps (the Microsoft Store, Windows' account sign-in parts, Xbox,
+# Roblox and other Store apps) run in a sandbox that by default may not
+# connect to the PC itself - so with the proxy at 127.0.0.1:3128 they could
+# not get out at all, even under Open all.  Every installed packaged app is
+# allowed to reach the PC (Windows' "loopback exemption"), so they use Squid
+# like the browsers; the regular check adds apps installed since.  Only
+# exemptions that Blighter added are removed again (state\loopback-added.txt).
 $LoopbackFile = Join-Path $StateDir "loopback-added.txt"
 
 function Get-LoopbackExempt {
@@ -666,18 +666,20 @@ function Get-LoopbackExempt {
 
 function Enable-StoreLoopback {
     $have = Get-LoopbackExempt
-    $added = @(Get-Content $LoopbackFile -ErrorAction SilentlyContinue | Where-Object { $_ })
-    foreach ($app in $LoopbackApps) {
-        if ($have -contains $app.ToLower()) { continue }
-        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-        & CheckNetIsolation.exe LoopbackExempt -a "-n=$app" 2>&1 | Out-Null
-        $ErrorActionPreference = $old
-        if ((Get-LoopbackExempt) -contains $app.ToLower()) {
-            if ($added -notcontains $app) { $added += $app }
-            Write-BLog "Store apps: $app may now reach the web filter."
-        }
+    $apps = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue |
+              Select-Object -ExpandProperty PackageFamilyName -Unique | Where-Object { $_ })
+    $new = @($apps | Where-Object { $have -notcontains $_.ToLower() })
+    if (-not $new.Count) { return }
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    foreach ($app in $new) { & CheckNetIsolation.exe LoopbackExempt -a "-n=$app" 2>&1 | Out-Null }
+    $ErrorActionPreference = $old
+    $now = Get-LoopbackExempt
+    $done = @($new | Where-Object { $now -contains $_.ToLower() })
+    if ($done.Count) {
+        $added = @(Get-Content $LoopbackFile -ErrorAction SilentlyContinue | Where-Object { $_ })
+        Set-Content -Path $LoopbackFile -Value @($added + $done | Select-Object -Unique)
+        Write-BLog "Store apps: $($done.Count) app(s) may now reach the web filter."
     }
-    if ($added.Count) { Set-Content -Path $LoopbackFile -Value $added }
 }
 
 function Remove-StoreLoopback {
