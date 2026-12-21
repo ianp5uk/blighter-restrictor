@@ -409,7 +409,7 @@ jobs:
           # (every installed packaged app; GitHub's Windows Server runners have a few system ones)
           $pk = @(Get-AppxPackage -AllUsers | Select-Object -ExpandProperty PackageFamilyName -Unique).Count
           $lbn = @(CheckNetIsolation.exe LoopbackExempt -s | Select-String "Name:").Count
-          Write-Host "packaged apps: $pk, loopback exemptions: $lbn, added by Blighter: $(@(Get-Content C:\ProgramData\BlighterChild\state\loopback-added.txt -ErrorAction SilentlyContinue).Count)"
+          Write-Host "packaged apps: $pk, loopback exemptions: $lbn, recorded before: $(@(Get-Content C:\ProgramData\BlighterChild\state\loopback-before.txt -ErrorAction SilentlyContinue).Count - 1)"
           if ($pk -and -not $lbn) { throw "no packaged app has the loopback exemption" }
           Write-Host "OK: packaged apps may reach Squid"
           if ($st.child_is_admin -ne $false) { throw "child_is_admin should be false" }

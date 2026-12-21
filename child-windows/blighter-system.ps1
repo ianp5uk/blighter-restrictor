@@ -653,9 +653,10 @@ if ($conf.HOME_NET_ALLOWED -ne "no") { $HomeNets = $RecordedNets }
 # connect to the PC itself - so with the proxy at 127.0.0.1:3128 they could
 # not get out at all, even under Open all.  Every installed packaged app is
 # allowed to reach the PC (Windows' "loopback exemption"), so they use Squid
-# like the browsers; the regular check adds apps installed since.  Only
-# exemptions that Blighter added are removed again (state\loopback-added.txt).
-$LoopbackFile = Join-Path $StateDir "loopback-added.txt"
+# like the browsers; the regular check adds apps installed since.  The
+# exemptions there were before Blighter are recorded (state\loopback-before.txt)
+# and only the others are removed again.
+$LoopbackFile = Join-Path $StateDir "loopback-before.txt"
 
 function Get-LoopbackExempt {
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
@@ -666,6 +667,7 @@ function Get-LoopbackExempt {
 
 function Enable-StoreLoopback {
     $have = Get-LoopbackExempt
+    if (-not (Test-Path $LoopbackFile)) { Set-Content -Path $LoopbackFile -Value (@("# before Blighter") + $have) }
     $apps = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue |
               Select-Object -ExpandProperty PackageFamilyName -Unique | Where-Object { $_ })
     $new = @($apps | Where-Object { $have -notcontains $_.ToLower() })
@@ -673,21 +675,18 @@ function Enable-StoreLoopback {
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     foreach ($app in $new) { & CheckNetIsolation.exe LoopbackExempt -a "-n=$app" 2>&1 | Out-Null }
     $ErrorActionPreference = $old
-    $now = Get-LoopbackExempt
-    $done = @($new | Where-Object { $now -contains $_.ToLower() })
-    if ($done.Count) {
-        $added = @(Get-Content $LoopbackFile -ErrorAction SilentlyContinue | Where-Object { $_ })
-        Set-Content -Path $LoopbackFile -Value @($added + $done | Select-Object -Unique)
-        Write-BLog "Store apps: $($done.Count) app(s) may now reach the web filter."
-    }
+    $n = @(Get-LoopbackExempt).Count - $have.Count
+    if ($n -gt 0) { Write-BLog "Store apps: $n app(s) may now reach the web filter." }
 }
 
 function Remove-StoreLoopback {
-    foreach ($app in @(Get-Content $LoopbackFile -ErrorAction SilentlyContinue | Where-Object { $_ })) {
-        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-        & CheckNetIsolation.exe LoopbackExempt -d "-n=$app" 2>&1 | Out-Null
-        $ErrorActionPreference = $old
+    if (-not (Test-Path $LoopbackFile)) { return }
+    $before = @(Get-Content $LoopbackFile | Where-Object { $_ -and -not $_.StartsWith("#") })
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    foreach ($name in @(Get-LoopbackExempt | Where-Object { $before -notcontains $_ })) {
+        & CheckNetIsolation.exe LoopbackExempt -d "-n=$name" 2>&1 | Out-Null
     }
+    $ErrorActionPreference = $old
     Remove-Item $LoopbackFile -Force -ErrorAction SilentlyContinue
 }
 
