@@ -308,7 +308,7 @@ jobs:
           if (Test-Path HKLM:\SOFTWARE\Policies\Mozilla\Firefox\Proxy) { $bad += "Firefox policy left" }
           if (Test-Path C:\ProgramData\BlighterChild) { $bad += "C:\ProgramData\BlighterChild left" }
           $lbn = @(CheckNetIsolation.exe LoopbackExempt -s | Select-String "Name:").Count
-          if ($lbn -ne $before.loopback) { $bad += "packaged-app loopback exemptions: $lbn vs $($before.loopback) before" }
+          if ($lbn -ne $before.loopback) { $bad += "packaged-app loopback exemptions: $lbn vs $($before.loopback) before"; CheckNetIsolation.exe LoopbackExempt -s | Out-String | Write-Host }
           Invoke-WebRequest https://example.com -NoProxy -TimeoutSec 30 | Out-Null
           Write-Host "OK: direct web access works again after removal"
           if ($bad) { $bad | ForEach-Object { Write-Host "NOT RESTORED: $_" }; throw "$($bad.Count) difference(s) after removal" }

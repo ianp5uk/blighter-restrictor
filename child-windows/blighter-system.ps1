@@ -654,7 +654,8 @@ if ($conf.HOME_NET_ALLOWED -ne "no") { $HomeNets = $RecordedNets }
 # not get out at all, even under Open all.  Every installed packaged app is
 # allowed to reach the PC (Windows' "loopback exemption"), so they use Squid
 # like the browsers; the regular check adds apps installed since.  The
-# exemptions there were before Blighter are recorded (state\loopback-before.txt)
+# exemptions there were before Blighter are recorded by security ID
+# (state\loopback-before.txt)
 # and only the others are removed again.
 $LoopbackFile = Join-Path $StateDir "loopback-before.txt"
 
@@ -665,9 +666,18 @@ function Get-LoopbackExempt {
     return @($out | ForEach-Object { if ("$_" -match '^\s*Name:\s*(\S+)') { $Matches[1].ToLower() } })
 }
 
+function Get-LoopbackSids {
+    # Removal goes by the app's security ID: a few system apps' listed names
+    # are not accepted back by "-n=" (found by CI in 1.4.8).
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    $out = & CheckNetIsolation.exe LoopbackExempt -s 2>&1
+    $ErrorActionPreference = $old
+    return @($out | ForEach-Object { if ("$_" -match '^\s*SID:\s*(S-[0-9-]+)') { $Matches[1] } })
+}
+
 function Enable-StoreLoopback {
     $have = Get-LoopbackExempt
-    if (-not (Test-Path $LoopbackFile)) { Set-Content -Path $LoopbackFile -Value (@("# before Blighter") + $have) }
+    if (-not (Test-Path $LoopbackFile)) { Set-Content -Path $LoopbackFile -Value (@("# before Blighter") + (Get-LoopbackSids)) }
     $apps = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue |
               Select-Object -ExpandProperty PackageFamilyName -Unique | Where-Object { $_ })
     $new = @($apps | Where-Object { $have -notcontains $_.ToLower() })
@@ -683,8 +693,8 @@ function Remove-StoreLoopback {
     if (-not (Test-Path $LoopbackFile)) { return }
     $before = @(Get-Content $LoopbackFile | Where-Object { $_ -and -not $_.StartsWith("#") })
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    foreach ($name in @(Get-LoopbackExempt | Where-Object { $before -notcontains $_ })) {
-        & CheckNetIsolation.exe LoopbackExempt -d "-n=$name" 2>&1 | Out-Null
+    foreach ($sid in @(Get-LoopbackSids | Where-Object { $before -notcontains $_ })) {
+        & CheckNetIsolation.exe LoopbackExempt -d "-p=$sid" 2>&1 | Out-Null
     }
     $ErrorActionPreference = $old
     Remove-Item $LoopbackFile -Force -ErrorAction SilentlyContinue
