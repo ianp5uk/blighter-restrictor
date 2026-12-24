@@ -126,7 +126,7 @@ On the child's machine:
 ## Ubuntu 26.04 install
 ### On the parental system
 ```bash
-sudo apt install ./blighter-restrictor_1.4.7_all.deb
+sudo apt install ./blighter-restrictor_1.4.8_all.deb
 ```
  then start: 
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor` from CLI).
@@ -138,7 +138,7 @@ should ideally **not** be an administrator. Supported: Ubuntu 26.04.
 Other Debian-based systems may work but aren't tested.
 
 ```bash
-sudo apt install ./blighter-child_1.4.7_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.8_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 
