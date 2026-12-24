@@ -261,10 +261,11 @@ Notes for Windows:
   use the UDP exception. Both follow the *Allow Discord* switch in the
   parent app's Filters tab (setup asks for the starting value; `-NoVoice`
   blocks it without asking).
-* Store apps (Microsoft Store, Xbox, Minecraft from the Store, Mail) are
-  usually **offline**. Windows doesn't let them use a proxy on the same
-  PC, and their firewall rules are switched off. That also stops the child
-  installing Store apps.
+* Store apps (Microsoft Store, Xbox, Roblox and other packaged apps) can use
+  the filter since 1.4.8: setup lets them reach the proxy on the same PC, which
+  Windows normally stops. Their web traffic follows the lists like everything
+  else, so *Block all, allow some* still blocks them unless their domains are
+  on the Allow list. Removal takes away only the permissions Blighter added.
 * Office, Chrome and other programs that update themselves through their own
   background service can't update while the filter is on. Windows Update,
   Defender and Edge updates still work.
