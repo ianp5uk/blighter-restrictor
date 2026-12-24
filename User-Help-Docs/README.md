@@ -5,7 +5,7 @@ component (Ubuntu or Windows PCs), day-to-day use, limits, and how to
 build the packages (Linux and Windows).
 -->
 
-# Blighter Restrictor 1.4.7
+# Blighter Restrictor 1.4.8
 
 ## What is it?
 Monitor and restrict your children's web access on their Linux or Windows 10/11 PCs.
@@ -83,7 +83,7 @@ On the child's machine:
 - Install the parent app first on your system (or potentially your account on the same system, some potential issues with that though).
 
 ```bash
-sudo apt install ./blighter-restrictor_1.4.7_all.deb
+sudo apt install ./blighter-restrictor_1.4.8_all.deb
 ```
 
 - Download the child app, get from Releases on github or https://software.sumtrol.com
@@ -92,7 +92,7 @@ sudo apt install ./blighter-restrictor_1.4.7_all.deb
 - Install the child app using any admin account and sudo:
 
 ```bash
-sudo apt install ./blighter-child_1.4.7_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.8_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 
@@ -249,10 +249,11 @@ Notes for Windows:
   use the UDP exception. Both follow the *Allow Discord* switch in the
   parent app's Filters tab (setup asks for the starting value; `-NoVoice`
   blocks it without asking).
-* Store apps (Microsoft Store, Xbox, Minecraft from the Store, Mail) are
-  usually **offline**. Windows doesn't let them use a proxy on the same
-  PC, and their firewall rules are switched off. That also stops the child
-  installing Store apps.
+* Store apps (Microsoft Store, Xbox, Roblox and other packaged apps) can use
+  the filter since 1.4.8: setup lets them reach the proxy on the same PC, which
+  Windows normally stops. Their web traffic follows the lists like everything
+  else, so *Block all, allow some* still blocks them unless their domains are
+  on the Allow list. Removal takes away only the permissions Blighter added.
 * Office, Chrome and other programs that update themselves through their own
   background service can't update while the filter is on. Windows Update,
   Defender and Edge updates still work.
