@@ -5,7 +5,7 @@
 # before when nothing is connected, and that a program built on this one can
 # subclass them, use its own settings folder and add to the Activity tab.
 # Needs PySide6; no window appears (offscreen) and no PC is contacted.
-# Run:  QT_QPA_PLATFORM=offscreen python3 -m unittest tests/test_connection_parent.py
+# Run:  QT_QPA_PLATFORM=offscreen python3 tests/test_connection_parent.py
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -135,6 +135,16 @@ class Collecting(unittest.TestCase):
         self.assertEqual(kept, [("c1", ["c1", (50, True)])])
 
 
+WINDOWS = []      # kept until the end: the app itself never deletes its window either
+
+
+def finish():
+    """Leave as the app does (app.main): without tearing the windows down."""
+    for w in WINDOWS:
+        w.collector.stop_all()
+        w._finish_close()
+
+
 class Window(unittest.TestCase):
     def test_own_classes_and_folder(self):
         class Mine(app_mod.MainWindow):
@@ -145,19 +155,26 @@ class Window(unittest.TestCase):
         with mock.patch.object(config_store, "SETTINGS_FOLDERS", ("Mine", "mine")), \
                 mock.patch.object(app_mod.MainWindow, "_welcome"):
             w = Mine()
+        WINDOWS.append(w)
         self.assertIsInstance(w.activity, Pages)
         self.assertIn(os.path.basename(os.path.dirname(w.store.path)), ("Mine", "mine"))
-        w.collector.stop_all()
 
     def test_as_shipped(self):
         with mock.patch.object(app_mod.MainWindow, "_welcome"):
             w = app_mod.MainWindow()
+        WINDOWS.append(w)
         self.assertIs(type(w.activity), ActivityTab)
         self.assertIn(blighter_parent.__version__, w.about_html())
         self.assertIn("GNU General Public License", w.about_html())
         self.assertIn(os.path.basename(os.path.dirname(w.store.path)), ("BlighterRestrictor", "blighter-restrictor"))
-        w.collector.stop_all()
+
+
+def tearDownModule():
+    finish()
 
 
 if __name__ == "__main__":
-    unittest.main()
+    ok = unittest.main(exit=False).result.wasSuccessful()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0 if ok else 1)
