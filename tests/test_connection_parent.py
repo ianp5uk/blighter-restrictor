@@ -135,6 +135,9 @@ class Collecting(unittest.TestCase):
         self.assertEqual(kept, [("c1", ["c1", (50, True)])])
 
 
+# A plain function, not a Mock: Ubuntu 26.04's PySide6 (6.10) crashes when a
+# signal is connected in a class that has a Mock among its attributes.
+NO_WELCOME = mock.patch.object(app_mod.MainWindow, "_welcome", lambda _self: None)
 WINDOWS = []      # kept until the end: the app itself never deletes its window either
 
 
@@ -153,14 +156,14 @@ class Window(unittest.TestCase):
             def about_html(self):
                 return "mine"
         with mock.patch.object(config_store, "SETTINGS_FOLDERS", ("Mine", "mine")), \
-                mock.patch.object(app_mod.MainWindow, "_welcome"):
+                NO_WELCOME:
             w = Mine()
         WINDOWS.append(w)
         self.assertIsInstance(w.activity, Pages)
         self.assertIn(os.path.basename(os.path.dirname(w.store.path)), ("Mine", "mine"))
 
     def test_as_shipped(self):
-        with mock.patch.object(app_mod.MainWindow, "_welcome"):
+        with NO_WELCOME:
             w = app_mod.MainWindow()
         WINDOWS.append(w)
         self.assertIs(type(w.activity), ActivityTab)
