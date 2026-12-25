@@ -15,6 +15,9 @@
 # block list in the Filters tab.
 # Columns can be dragged wider or narrower; they start wide enough for their
 # contents (the date/time in full) and the Site column fills the rest.
+# Connection points (since 1.4.9): a subclass can change what is shown by
+# overriding the methods under "connection points" and add its own controls
+# to self.top (the row of settings above the table).
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -58,9 +61,9 @@ TIME = "<time>"  # placeholder in a column's samples: use _time_samples()
 
 
 class _Model(QAbstractTableModel):
-    def __init__(self, headers, row_fn, sort_keys):
+    def __init__(self, headers, row_fn, sort_keys, tip_fn=None):
         super().__init__()
-        self.headers, self.row_fn, self.sort_keys = headers, row_fn, sort_keys
+        self.headers, self.row_fn, self.sort_keys, self.tip_fn = headers, row_fn, sort_keys, tip_fn
         self.items = []
 
     def set_items(self, items):
@@ -87,6 +90,8 @@ class _Model(QAbstractTableModel):
             outcome = getattr(item, "outcome", "Blocked" if getattr(item, "blocked", 0) else "")
             if outcome in COLOURS:
                 return QBrush(COLOURS[outcome])
+        if role == Qt.ToolTipRole and self.tip_fn:
+            return self.tip_fn(item) or None
         return None
 
     def sort(self, column, order=Qt.AscendingOrder):
@@ -131,7 +136,7 @@ class ActivityTab(QWidget):
 
         # One row that wraps in a narrow window or at large text sizes.
         top_w = QWidget()
-        top = FlowLayout(top_w)
+        self.top = top = FlowLayout(top_w)
         top.addWidget(hbox(QLabel("First fetch: last"), self.lines, QLabel("lines")))
         top.addWidget(self.rotated)
         top.addWidget(self.btn_refresh)
@@ -142,10 +147,10 @@ class ActivityTab(QWidget):
 
         self.req_model = _Model(
             ["Time", "Result", "Site", "Method", "Status", "Size"],
-            lambda e: (_fmt_time(e.ts), e.outcome, e.host, e.method, str(e.status),
+            lambda e: (_fmt_time(e.ts), e.outcome, self.site_text(e), e.method, str(e.status),
                        accesslog.human_size(e.size)),
-            [lambda e: e.ts, lambda e: e.outcome, lambda e: e.host, lambda e: e.method,
-             lambda e: e.status, lambda e: e.size])
+            [lambda e: e.ts, lambda e: e.outcome, self.site_text, lambda e: e.method,
+             lambda e: e.status, lambda e: e.size], self.site_tip)
         self.sum_model = _Model(
             ["Site", "Requests", "Blocked", "Data", "First seen", "Last seen"],
             lambda s: (s.host, str(s.requests), str(s.blocked), accesslog.human_size(s.size),
@@ -160,6 +165,8 @@ class ActivityTab(QWidget):
         self.sum_view = self._make_view(self.sum_model, 0,
                                         [[], ["999999"], ["999999"], ["999.9 MB"],
                                          [TIME], [TIME]])
+        self.req_view.doubleClicked.connect(
+            lambda idx: self.open_entry(self.req_model.items[idx.row()]))
         self.views.addTab(self.req_view, "Requests")
         self.views.addTab(self.sum_view, "Summary by site")
 
@@ -173,6 +180,33 @@ class ActivityTab(QWidget):
                   self.blocked_only.toggled):
             w.connect(self._apply_filters)
         self.collector.updated.connect(self._collected)
+
+    # ---- connection points (since 1.4.9) --------------------------------------------
+    def entries_for(self, child):
+        """The entries to show for this child, newest first."""
+        return self.collector.activity(child.id).entries
+
+    def site_text(self, e):
+        """The Site column."""
+        return e.host
+
+    def site_tip(self, e):
+        """Text shown when the mouse rests on a row ("" = none)."""
+        return ""
+
+    def matches(self, e, text):
+        """Does this entry match the search text (lower case)?"""
+        return text in e.host
+
+    def open_entry(self, e):
+        """A row in Requests was double-clicked."""
+
+    def add_to_menu(self, menu, item):
+        """Add to the right-click menu (item: an entry, or a site summary)."""
+
+    def count_note(self):
+        """The last sentence under the table."""
+        return "HTTPS shows the site name only, not individual pages."
 
     def _make_view(self, model, host_col, samples):
         """Table with drag-resizable columns.  Each column starts wide enough
@@ -217,7 +251,7 @@ class ActivityTab(QWidget):
     # ---- data ---------------------------------------------------------------------
     def set_child(self, child):
         self.child = child
-        self.entries = list(self.collector.activity(child.id).entries) if child else []
+        self.entries = list(self.entries_for(child)) if child else []
         self._apply_filters()
         self._show_state()
         if not child:
@@ -227,8 +261,9 @@ class ActivityTab(QWidget):
     def _collected(self, child_id):
         if self.child and child_id == self.child.id:
             a = self.collector.activity(child_id)
-            if len(a.entries) != len(self.entries) or (a.entries and self.entries and a.entries[0] is not self.entries[0]):
-                self.entries = list(a.entries)
+            new = self.entries_for(self.child)
+            if len(new) != len(self.entries) or (new and self.entries and new[0] is not self.entries[0]):
+                self.entries = list(new)
                 self._apply_filters()
             self._show_state()
             self.btn_refresh.setEnabled(not a.busy)
@@ -286,7 +321,7 @@ class ActivityTab(QWidget):
         text = self.search.text().strip().lower()
         blocked = self.blocked_only.isChecked()
         rows = [e for e in self.entries
-                if e.ts >= since and (not text or text in e.host)
+                if e.ts >= since and (not text or self.matches(e, text))
                 and (not blocked or e.outcome == "Blocked")]
         self.req_model.set_items(rows)
         self.sum_model.set_items(accesslog.summarise(rows))
@@ -295,7 +330,7 @@ class ActivityTab(QWidget):
             self.count_label.setText(
                 f"{len(rows)} requests shown ({n_blocked} blocked) across "
                 f"{len(self.sum_model.items)} sites; {len(self.entries)} loaded.  "
-                "HTTPS shows the site name only, not individual pages.")
+                + self.count_note())
         elif not self.child:
             self.count_label.setText("Select a child.")
 
@@ -316,4 +351,5 @@ class ActivityTab(QWidget):
             menu.addSeparator()
         menu.addAction("Copy site name").triggered.connect(
             lambda: QGuiApplication.clipboard().setText(host))
+        self.add_to_menu(menu, item)
         menu.exec(view.viewport().mapToGlobal(pos))

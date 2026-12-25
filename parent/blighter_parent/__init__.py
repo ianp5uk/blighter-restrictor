@@ -15,8 +15,11 @@
 # -----------------------------------------------------------------------------
 import sys
 
-__version__ = "1.4.8"
+__version__ = "1.4.9"
 APP_NAME = "Blighter Restrictor"
+# Settings folder names: (Windows, under %APPDATA%), (Linux, under ~/.config).
+# A program built on this one can set its own before importing the rest (since 1.4.9).
+SETTINGS_FOLDERS = ("BlighterRestrictor", "blighter-restrictor")
 COPYRIGHT = "Copyright (C) 2026 Ian Packer"
 LICENSE_NAME = "GNU General Public License v3.0 or later"
 

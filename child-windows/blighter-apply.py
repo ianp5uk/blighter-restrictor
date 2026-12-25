@@ -82,6 +82,10 @@
 #                       without a password (this version, the PC's own name
 #                       read now, the Windows edition)
 #
+# Connection points (since 1.4.9): a program built on this one can import
+# this file as a module, fill in the EXTRA_... / FEATURES / ..._HOOKS lists
+# below and call main().  They are empty here, so nothing changes.
+#
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
 # This program is free software: you can redistribute it and/or modify it
@@ -108,7 +112,7 @@ import blockpage  # noqa: E402  (neutral error pages, same file as the Ubuntu he
 import logtail  # noqa: E402  (incremental log reading, same file as the Ubuntu helper)
 import lockout  # noqa: E402  (login times and warned actions, same file as the Ubuntu helper)
 
-VERSION = "1.4.8"
+VERSION = "1.4.9"
 PLATFORM = "windows"
 SERVICE = "squidsrv"            # service name used by Diladele's installer
 CHILD_CONF = os.path.join(HERE, "child.conf")
@@ -127,6 +131,26 @@ LOGIN_TASK = TASK_PATH + "Login times"
 ADMIN_USER = "blighter"
 MAX_LOG_LINES = 100000
 NO_WINDOW = 0x08000000          # CREATE_NO_WINDOW
+
+# ---- Connection points (since 1.4.9), all empty here --------------------------
+FEATURES = []          # names reported to the parent app by "get" and "status"
+EXTRA_COMMANDS = {}    # command name -> function(list of arguments)
+INIT_HOOKS = []        # functions run by "init" (each setup or upgrade), after the
+                       # rule files are written and before Squid is started; an
+                       # error makes setup stop and undo itself
+TICK_HOOKS = []        # functions run by "tick" (every minute, as SYSTEM)
+RELEASE_HOOKS = []     # functions run by "release" (removal of Blighter)
+
+
+def run_hooks(hooks):
+    """Run each function; one that fails doesn't stop the next.  Returns the errors."""
+    errors = []
+    for hook in hooks:
+        try:
+            hook()
+        except Exception as e:
+            errors.append(f"{getattr(hook, '__name__', 'hook')}: {e}")
+    return errors
 
 
 def squid_root():
@@ -456,6 +480,7 @@ def system_status():
 def cmd_get():
     out({
         "helper_version": VERSION,
+        "features": list(FEATURES),
         "platform": PLATFORM,
         "mode": read_mode(),
         "allow": read(ALLOW_FILE).splitlines(),
@@ -477,6 +502,7 @@ def cmd_status():
     _, ver = run([SQUID_EXE, "-v"])
     out({
         "helper_version": VERSION,
+        "features": list(FEATURES),
         "platform": PLATFORM,
         "os_version": sysst.get("os_version", "Windows"),
         "elevated": is_elevated(),
@@ -1159,7 +1185,11 @@ def cmd_action(action, warn):
 def cmd_tick():
     if not os.path.exists(CHILD_CONF):
         return
-    engine().tick()
+    try:
+        engine().tick()               # login times first: nothing below may delay them
+    finally:
+        for e in run_hooks(TICK_HOOKS):
+            print(e, file=sys.stderr)
 
 
 def cmd_clock_align(arg):
@@ -1197,6 +1227,9 @@ def cmd_release():
             os.remove(os.path.join(LOGIN_DIR, name))
         except FileNotFoundError:
             pass
+    errors = run_hooks(RELEASE_HOOKS)
+    if errors:
+        ok, msg = False, "; ".join([msg] + errors)
     out({"ok": ok, "message": msg}, 0 if ok else 1)
 
 
@@ -1277,6 +1310,9 @@ def cmd_init():
     allow = read(ALLOW_FILE).splitlines()
     block = read(BLOCK_FILE).splitlines()
     write(RULES_FILE, render_rules(read_mode(), allow, block))
+    errors = run_hooks(INIT_HOOKS)
+    if errors:
+        sys.exit("\n".join(errors))
     print("Blighter rule files ready in " + BASE)
 
 
@@ -1376,6 +1412,8 @@ def main():
         cmd_release()
     elif cmd == "banner" and not rest:
         cmd_banner()
+    elif cmd in EXTRA_COMMANDS:
+        EXTRA_COMMANDS[cmd](rest)
     else:
         sys.exit(USAGE)
 

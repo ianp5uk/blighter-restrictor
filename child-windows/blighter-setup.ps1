@@ -111,7 +111,7 @@ $ErrorActionPreference = "Stop"
 # Progress bars are hidden (they flash on and off and look like a fault);
 # slow steps print their own "still working" lines instead.
 $ProgressPreference    = "SilentlyContinue"
-$Version   = "1.4.8"
+$Version   = "1.4.9"
 $Admin     = "blighter"
 $Dest      = Join-Path $env:ProgramData "BlighterChild"
 $Src       = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -693,6 +693,17 @@ if ((Resolve-Path $Src).Path.TrimEnd('\') -ne (Resolve-Path $Dest).Path.TrimEnd(
         $from = Join-Path $Src $item
         if (-not (Test-Path $from)) { Die "Missing file $item next to this script - unzip the whole package first." }
         Copy-Item $from $Dest -Recurse -Force
+    }
+    # Since 1.4.9: a package built on this one can list its own files, one name
+    # per line, in extra-files.txt next to this script (there is none here).
+    $extra = Join-Path $Src "extra-files.txt"
+    if (Test-Path $extra) {
+        foreach ($item in @(Get-Content $extra | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            if ($item -notmatch '^[A-Za-z0-9][A-Za-z0-9 ._-]*$') { Die "extra-files.txt: '$item' is not a plain file name." }
+            $from = Join-Path $Src $item
+            if (-not (Test-Path $from)) { Die "Missing file $item next to this script - unzip the whole package first." }
+            Copy-Item $from $Dest -Recurse -Force
+        }
     }
 }
 # Files no longer used: 1.2.x's local switches (Pause switched Blighter off and

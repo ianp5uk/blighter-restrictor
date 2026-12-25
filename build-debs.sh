@@ -26,6 +26,10 @@ VER=$(grep -oP '__version__ = "\K[^"]+' parent/blighter_parent/__init__.py)
 # Test builds (since 1.4.8): DEB_VERSION=1.4.8~test2 ./build-debs.sh - "~" sorts
 # before the release, so apt upgrades from the test build to 1.4.8 normally.
 VER=${DEB_VERSION:-$VER}
+# The child has its own version (since 1.4.9), changed only when its code
+# changes; it is in the child's helper.  CHILD_DEB_VERSION for a test build.
+CVER=$(grep -oP '^VERSION = "\K[^"]+' child/files/usr/sbin/blighter-apply)
+CVER=${CHILD_DEB_VERSION:-$CVER}
 OUT=dist
 BUILD=build
 rm -rf "$BUILD"
@@ -37,7 +41,7 @@ C=$BUILD/blighter-child
 mkdir -p "$C"
 cp -a child/files/. "$C/"
 cp -a child/DEBIAN "$C/DEBIAN"
-sed -i "s/^Version: .*/Version: $VER/" "$C/DEBIAN/control"
+sed -i "s/^Version: .*/Version: $CVER/" "$C/DEBIAN/control"
 install -D -m 644 common/domains.py "$C/usr/lib/blighter-child/domains.py"
 install -D -m 644 common/blockpage.py "$C/usr/lib/blighter-child/blockpage.py"
 install -D -m 644 common/logtail.py "$C/usr/lib/blighter-child/logtail.py"
@@ -45,7 +49,7 @@ install -D -m 644 common/lockout.py "$C/usr/lib/blighter-child/lockout.py"
 chmod 755 "$C/usr/sbin/"*
 mkdir -p "$C/usr/share/doc/blighter-child" && grep -v "^#" packaging-copyright > "$C/usr/share/doc/blighter-child/copyright"
 install -m 644 THIRD-PARTY-NOTICES.txt "$C/usr/share/doc/blighter-child/THIRD-PARTY-NOTICES.txt"
-dpkg-deb --root-owner-group --build "$C" "$OUT/blighter-child_${VER}_all.deb"
+dpkg-deb --root-owner-group --build "$C" "$OUT/blighter-child_${CVER}_all.deb"
 
 # ---- parent package ----------------------------------------------------------
 P=$BUILD/blighter-restrictor

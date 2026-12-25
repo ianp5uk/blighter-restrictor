@@ -22,6 +22,8 @@
 # Controls tab being open.  Older PCs
 # (Blighter child before 1.2.6) have no "lognext": for them the last
 # `initial_lines` lines are fetched each time and duplicates dropped.
+# Connection point (since 1.4.9): a subclass can fetch more in the same visit
+# to the PC (fetch_extra, on the background thread) and keep it (keep_extra).
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -125,6 +127,15 @@ class Collector(QObject):
     def is_active(self, child_id):
         return child_id in self.active
 
+    # ---- connection point (since 1.4.9): nothing extra here ----------------------
+    def fetch_extra(self, remote, child, history):
+        """Background thread, after the log was read.  history: None, or
+        (lines, rotated) for "Load history".  The result goes to keep_extra()."""
+        return None
+
+    def keep_extra(self, child_id, extra):
+        """Main thread, before `updated` is sent.  Not called if extra is None."""
+
     # ---- fetching -------------------------------------------------------------
     def _child(self, cid):
         return next((c for c in self.store.children if c.id == cid), None)
@@ -150,6 +161,11 @@ class Collector(QObject):
 
         def job():
             r = self.remotes.get(child)
+            res = read_log(r)
+            res["extra"] = self.fetch_extra(r, child, history)
+            return res
+
+        def read_log(r):
             lines, gap, bypassed = [], False, None
             seen = {}                 # the latest "control" any reply carried
             pos = (a.ino, a.offset)
@@ -204,6 +220,8 @@ class Collector(QObject):
                 a.bypassed = bool(res["bypassed"])
             if res["control"]:
                 a.control = dict(res["control"])
+            if res["extra"] is not None:
+                self.keep_extra(cid, res["extra"])
             a.last_ok, a.last_error, a.failures = time.time(), "", 0
             a.next_due = time.monotonic() + POLL_SECONDS
             self.updated.emit(cid)

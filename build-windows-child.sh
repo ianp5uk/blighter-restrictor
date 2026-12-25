@@ -24,7 +24,8 @@
 # -----------------------------------------------------------------------------
 set -euo pipefail
 cd "$(dirname "$0")"
-VER=$(grep -oP '__version__ = "\K[^"]+' parent/blighter_parent/__init__.py)
+# The child has its own version (since 1.4.9), changed only when its code changes.
+VER=$(grep -oP '^VERSION = "\K[^"]+' child-windows/blighter-apply.py)
 PY_VER=3.13.17
 PY_ZIP=build/cache/python-$PY_VER-embed-amd64.zip
 NAME=blighter-child-windows-$VER

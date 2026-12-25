@@ -39,16 +39,18 @@ import threading
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 
+from . import SETTINGS_FOLDERS
+
 KEYRING_SERVICE = "blighter-restrictor"
 
 
 def config_dir():
     if sys.platform.startswith("win"):
         base = os.environ.get("APPDATA") or os.path.expanduser("~")
-        path = os.path.join(base, "BlighterRestrictor")
+        path = os.path.join(base, SETTINGS_FOLDERS[0])
     else:
         base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-        path = os.path.join(base, "blighter-restrictor")
+        path = os.path.join(base, SETTINGS_FOLDERS[1])
     os.makedirs(path, exist_ok=True)
     return path
 

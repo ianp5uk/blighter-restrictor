@@ -67,6 +67,9 @@
 # "Shutting down" overlay with counting dots shows it is not frozen, and
 # the app quits as soon as the change has gone.  Background work (activity
 # collection, reads, searches for a PC) is cut off, never waited for.
+# Connection points (since 1.4.9): a program built on this one can subclass
+# MainWindow, name its own collector and Activity tab there, change the About
+# text, and start with main(ItsWindow).
 #
 # Copyright (C) 2026 Ian Packer
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -215,6 +218,12 @@ class ShuttingDown(QWidget):
 
 
 class MainWindow(QMainWindow):
+    # Connection points (since 1.4.9): a subclass can use its own versions.
+    collector_class = Collector
+    activity_class = ActivityTab
+    docs_url = DOCS_URL
+    privacy_url = PRIVACY_URL
+
     child_moved = Signal(str)          # child id; emitted from the connecting thread
     child_link = Signal(str, str, str)  # child id, "online"/"offline"/"problem", message (1.4.8)
 
@@ -229,7 +238,7 @@ class MainWindow(QMainWindow):
         self.child_moved.connect(self._child_moved)
         self.remotes.linked.append(lambda c, state, msg: self.child_link.emit(c.id, state, msg))
         self.child_link.connect(self._child_link)
-        self.collector = Collector(self.remotes, self.store, self)
+        self.collector = self.collector_class(self.remotes, self.store, self)
         self.online = {}
         self.control = {}     # child id -> {"state", "by", "since", "bypassed"}, as last reported by the PC
         self.clock = {}       # child id -> clock problem in a few words ("" = none), since 1.4.6
@@ -275,7 +284,7 @@ class MainWindow(QMainWindow):
 
         # ---- tabs
         self.rules = RulesTab(self.remotes, self.store)
-        self.activity = ActivityTab(self.collector)
+        self.activity = self.activity_class(self.collector)
         self.controls = ControlsTab(self.remotes)
         self.pc_tab = PCTab(self.remotes)
         self.tabs = QTabWidget()
@@ -328,10 +337,10 @@ class MainWindow(QMainWindow):
         start.triggered.connect(lambda: QMessageBox.information(self, "Getting started", GETTING_STARTED))
         h.addAction(start)
         docs = QAction("&Documentation", self)
-        docs.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(DOCS_URL)))
+        docs.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(self.docs_url)))
         h.addAction(docs)
         privacy = QAction("&Privacy policy", self)
-        privacy.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(PRIVACY_URL)))
+        privacy.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(self.privacy_url)))
         h.addAction(privacy)
         about = QAction("&About", self)
         about.triggered.connect(self._about)
@@ -760,20 +769,22 @@ class MainWindow(QMainWindow):
         run_bg(lambda: self.remotes.get(c).status(), ok, self.say)
 
     def _about(self):
-        QMessageBox.about(self, APP_NAME,
-                          f"<b>{APP_NAME} {__version__}</b><br>Monitor and restrict web access on "
-                          "children's Ubuntu and Windows PCs using Squid.<br><br>"
-                          "Free to use - donations welcome: "
-                          "<a href='https://ko-fi.com/ianp5'>Ko-fi</a> or "
-                          "<a href='https://github.com/sponsors/ianp5uk'>GitHub Sponsors</a>.<br><br>"
-                          f"{COPYRIGHT}<br>Licensed under the {LICENSE_NAME}. "
-                          "This program comes with ABSOLUTELY NO WARRANTY. It is free "
-                          "software: you may redistribute and modify it under the terms of "
-                          "that licence (<a href='https://www.gnu.org/licenses/gpl-3.0.html'>"
-                          "gnu.org/licenses/gpl-3.0</a>); anyone who distributes it must also "
-                          "provide the complete source code.<br><br>Settings: "
-                          f"{self.store.path}"
-                          + (f"<br><br><small style='color:gray'>{release_kind()}</small>" if release_kind() else ""))
+        QMessageBox.about(self, APP_NAME, self.about_html())
+
+    def about_html(self):
+        return (f"<b>{APP_NAME} {__version__}</b><br>Monitor and restrict web access on "
+                "children's Ubuntu and Windows PCs using Squid.<br><br>"
+                "Free to use - donations welcome: "
+                "<a href='https://ko-fi.com/ianp5'>Ko-fi</a> or "
+                "<a href='https://github.com/sponsors/ianp5uk'>GitHub Sponsors</a>.<br><br>"
+                f"{COPYRIGHT}<br>Licensed under the {LICENSE_NAME}. "
+                "This program comes with ABSOLUTELY NO WARRANTY. It is free "
+                "software: you may redistribute and modify it under the terms of "
+                "that licence (<a href='https://www.gnu.org/licenses/gpl-3.0.html'>"
+                "gnu.org/licenses/gpl-3.0</a>); anyone who distributes it must also "
+                "provide the complete source code.<br><br>Settings: "
+                f"{self.store.path}"
+                + (f"<br><br><small style='color:gray'>{release_kind()}</small>" if release_kind() else ""))
 
     def _place_brand(self):
         self.brand.place(self.menuBar(), self.tabs.tabBar())
@@ -840,7 +851,7 @@ def _windowed_logging():
         sys.stderr = sys.stderr or log
 
 
-def main():
+def main(window_class=MainWindow):
     _windowed_logging()
     if "--self-test" in sys.argv:
         print("self-test: starting", flush=True)
@@ -848,7 +859,7 @@ def main():
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("blighter-restrictor")
     style.setup(app)
-    win = MainWindow()
+    win = window_class()
     shield = QIcon(ICON_PATH).pixmap(QSize(32, 32))
     print(f"shield icon: {'MISSING' if shield.isNull() else 'ok'}", flush=True)
     app.aboutToQuit.connect(win.remotes.abort_all)

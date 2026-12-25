@@ -178,6 +178,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p "test_lockout.py" -v
       - name: Controls tab Squid rules (common/domains.py)
         run: python3 -m unittest discover -s tests -p "test_controls.py" -v
+      - name: Connection points - child side (child-windows/blighter-apply.py)
+        run: python3 -m unittest discover -s tests -p "test_connection_child.py"
       - name: Build Windows child package
         run: ./build-windows-child.sh
       - uses: actions/upload-artifact@v4
@@ -207,7 +209,7 @@ jobs:
       - name: Build child installer
         shell: pwsh
         run: |
-          $ver = (Select-String -Path parent\blighter_parent\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          $ver = (Select-String -Path child-windows\blighter-apply.py -Pattern '^VERSION = "(.+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory dist -Force | Out-Null
           Copy-Item (Get-ChildItem pkg\*.zip).FullName dist\blighter-child-package.zip
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
