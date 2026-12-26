@@ -210,15 +210,36 @@ class Store:
             json.dump(data, f, indent=2)
 
     # ---- passwords --------------------------------------------------------------
+    # Each password is read from the keyring once and then remembered while the
+    # app runs (since 1.4.9): the keyring can lock itself at any time, and
+    # reading from a locked one waits until the user unlocks it.
+    def look_up(self, child):
+        """The password in the keyring, or None; raises if it can't be read."""
+        return self._keyring.get_password(KEYRING_SERVICE, child.id) if self._keyring else None
+
+    def read_all(self):
+        """Every child's password, {child id: password}.  May wait: background only."""
+        return {c.id: self.look_up(c) for c in list(self.children)}
+
+    def keep(self, found, error=None):
+        for cid, pw in found.items():
+            if pw:
+                self._memory_pw.setdefault(cid, pw)
+        if error:
+            self.keyring_error = error
+
+    def without_keyring(self, why):
+        """The user chose to carry on without it: don't ask it again this session."""
+        self._keyring = None
+        self.keyring_error = why
+
     def get_password(self, child):
-        if child.id in self._memory_pw:
-            return self._memory_pw[child.id]
-        if self._keyring:
+        if child.id not in self._memory_pw and self._keyring:
             try:
-                return self._keyring.get_password(KEYRING_SERVICE, child.id)
+                self.keep({child.id: self.look_up(child)})
             except Exception as e:
                 self.keyring_error = str(e)
-        return None
+        return self._memory_pw.get(child.id)
 
     def set_password(self, child, password):
         """Store the password. Returns True if saved to the keyring,

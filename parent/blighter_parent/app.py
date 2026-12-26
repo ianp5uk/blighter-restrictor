@@ -67,6 +67,8 @@
 # "Shutting down" overlay with counting dots shows it is not frozen, and
 # the app quits as soon as the change has gone.  Background work (activity
 # collection, reads, searches for a PC) is cut off, never waited for.
+# Starting (since 1.4.9): the window never waits invisibly for a locked
+# keyring, and a second start shows the copy already running (startup.py).
 # Connection points (since 1.4.9): a program built on this one can subclass
 # MainWindow, name its own collector and Activity tab there, change the About
 # text, and start with main(ItsWindow).
@@ -102,13 +104,14 @@ from . import APP_NAME, COPYRIGHT, LICENSE_NAME, __version__, release_kind, styl
 from . import discovery
 from .activity_tab import ActivityTab
 from .collector import Collector
-from .config_store import Store
+from .config_store import Store, config_dir
 from .controls_tab import ControlsTab, clock_report
 from .dialogs import ChildDialog, ReconnectDialog, ask_password
 from .pc_tab import PCTab
 from .remote import RemoteManager, is_reachable, search_allowed, writes_in_flight
 from .rules_tab import RulesTab
 from .shared import domains
+from .startup import OneCopy, PasswordReader, Waiting
 from .workers import busy_signal, run_bg
 
 ICON_PATH = os.path.join(os.path.dirname(__file__), "icon.svg")
@@ -249,6 +252,7 @@ class MainWindow(QMainWindow):
         # until fixed; grey = no answer, or not checked yet.
         self.icons = {"green": _dot("#27ae60"), "amber": _dot("#e67e22"), "grey": _dot("#95a5a6")}
         self.current = None
+        self.poll = None      # set once the children are shown (_start)
 
         # ---- children panel
         self.list = QListWidget()
@@ -366,8 +370,31 @@ class MainWindow(QMainWindow):
             w.hide()
         busy_signal().connect(self._busy)
 
-        self._populate()
+        # ---- the PC passwords first (since 1.4.9, see startup.py)
+        self.waiting = Waiting(self)
+        self.passwords = PasswordReader(self.store, self)
+        self.passwords.finished.connect(self._start)
+        if not self.store.children or self.passwords.start(1.0):
+            self._start()
+        else:
+            self.centralWidget().setEnabled(False)
+            self.waiting.again.connect(self.passwords.ask)
+            self.waiting.without.connect(self._without_keyring)
+            self.waiting.cover()
+
+    def _without_keyring(self):
+        self.passwords.cancel()
+        self.store.without_keyring("locked")
+        self._start()
+
+    def _start(self):
+        """The passwords are known: show the children and log in."""
+        if self.poll:
+            return
+        self.waiting.hide()
+        self.centralWidget().setEnabled(True)
         self.poll = QTimer(self, interval=20000)
+        self._populate()
         self.poll.timeout.connect(self._check_online)
         self.poll.start()
         self._check_online()
@@ -794,6 +821,8 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         self._place_brand()
+        if hasattr(self, "waiting") and self.waiting.isVisible():
+            self.waiting.cover()
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -833,6 +862,16 @@ class MainWindow(QMainWindow):
         self._finish_close()
         QApplication.quit()
 
+    def come_forward(self, token=""):
+        """The app was started again (since 1.4.9): show this window instead.
+        `token` is the desktop's permission for that (Wayland)."""
+        if token:
+            os.environ["XDG_ACTIVATION_TOKEN"] = token
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def _finish_close(self):
         """Cut off background work: queued jobs dropped, connections closed
         without waiting.  main() then exits without waiting for threads."""
@@ -844,7 +883,6 @@ def _windowed_logging():
     """The Windows build has no console (sys.stderr is None), so send output
     to a log file in the settings folder - useful when something goes wrong."""
     if sys.stderr is None or sys.stdout is None:
-        from .config_store import config_dir
         log = open(os.path.join(config_dir(), "blighter-restrictor.log"), "a",
                    encoding="utf-8", buffering=1)
         sys.stdout = sys.stdout or log
@@ -859,7 +897,14 @@ def main(window_class=MainWindow):
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("blighter-restrictor")
     style.setup(app)
+    copy = OneCopy(config_dir())
+    if "--self-test" not in sys.argv:
+        if copy.other_shown():
+            print("already running: its window has been brought forward", flush=True)
+            return
+        copy.listen()
     win = window_class()
+    copy.show.connect(win.come_forward)
     shield = QIcon(ICON_PATH).pixmap(QSize(32, 32))
     print(f"shield icon: {'MISSING' if shield.isNull() else 'ok'}", flush=True)
     app.aboutToQuit.connect(win.remotes.abort_all)
@@ -868,6 +913,7 @@ def main(window_class=MainWindow):
         print("self-test: window shown", flush=True)
         QTimer.singleShot(3000, app.quit)
     code = app.exec()
+    copy.stop()
     # Don't wait for background threads still finishing a cut-off read or a
     # network search: give them a moment, then leave.  (Settings are always
     # saved straight away, and the store's lock makes sure no save is half done.)
