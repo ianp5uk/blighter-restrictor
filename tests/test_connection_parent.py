@@ -152,6 +152,7 @@ class Window(unittest.TestCase):
     def test_own_classes_and_folder(self):
         class Mine(app_mod.MainWindow):
             activity_class = Pages
+            rules_class = type("Rules", (app_mod.RulesTab,), {})
 
             def about_html(self):
                 return "mine"
@@ -160,6 +161,7 @@ class Window(unittest.TestCase):
             w = Mine()
         WINDOWS.append(w)
         self.assertIsInstance(w.activity, Pages)
+        self.assertIsInstance(w.rules, Mine.rules_class)
         self.assertIn(os.path.basename(os.path.dirname(w.store.path)), ("Mine", "mine"))
 
     def test_as_shipped(self):

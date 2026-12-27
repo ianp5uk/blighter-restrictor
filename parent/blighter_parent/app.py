@@ -224,6 +224,7 @@ class MainWindow(QMainWindow):
     # Connection points (since 1.4.9): a subclass can use its own versions.
     collector_class = Collector
     activity_class = ActivityTab
+    rules_class = RulesTab
     docs_url = DOCS_URL
     privacy_url = PRIVACY_URL
 
@@ -287,7 +288,7 @@ class MainWindow(QMainWindow):
         ll.addLayout(grid3)
 
         # ---- tabs
-        self.rules = RulesTab(self.remotes, self.store)
+        self.rules = self.rules_class(self.remotes, self.store)
         self.activity = self.activity_class(self.collector)
         self.controls = ControlsTab(self.remotes)
         self.pc_tab = PCTab(self.remotes)
