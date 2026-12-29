@@ -406,6 +406,7 @@ class ControlsTab(QWidget):
     status = Signal(str)
     control_known = Signal(str, dict)     # child id, {"state", "by", "since", "bypassed"}
     clock_known = Signal(str, str)        # child id, clock problem in a few words ("" = none)
+    strip_class = DayStrip                # connection point (since 1.4.9): a day's strip
 
     def __init__(self, remotes, parent=None):
         super().__init__(parent)
@@ -489,7 +490,7 @@ class ControlsTab(QWidget):
             spacer.setFixedWidth(10)
             grid.addWidget(spacer, row, 5)
             grid.addWidget(QLabel(""), row, 10)
-            strip = DayStrip()
+            strip = self.strip_class()
             self.strips.append(strip)
             grid.addWidget(strip, row, 11)
             self.periods.append(pair)
@@ -979,20 +980,7 @@ class ControlsTab(QWidget):
             return
         child = self.child
         name = child.name
-        if on:
-            text = (f"{name}'s PC will set its time zone to this PC's and switch its automatic time setting "
-                    "on.  At every start and every hour it checks them again (putting back anything changed "
-                    "on the PC) and syncs with the internet time server - this works with this app closed.  "
-                    "While this app is running it also sets the PC's clock to this PC's when it is more than "
-                    "2 minutes out.\n\nIf it can't be done you'll see a warning here.")
-        else:
-            text = (f"{name}'s PC stops correcting its clock.  Its automatic time setting goes back to what it "
-                    "was before you ticked this (manual stays manual, automatic stays automatic); the time and "
-                    "time zone stay as they are now.\n\nYou will still be warned if its clock or time zone "
-                    "differs from this PC's.")
-        r = QMessageBox.question(self, "Keep child system clock aligned", text,
-                                 QMessageBox.Ok | QMessageBox.Cancel, QMessageBox.Ok)
-        if r != QMessageBox.Ok:
+        if not self._ask_align(name, on):
             self.align.setChecked(not on)
             return
         iana, win, _ = my_zone()
@@ -1020,6 +1008,23 @@ class ControlsTab(QWidget):
             return res
 
         run_bg(call, ok, err)
+
+    def _ask_align(self, name, on):
+        """Say what the clock tick box does; True if the parent agrees."""
+        if on:
+            text = (f"{name}'s PC will set its time zone to this PC's and switch its automatic time setting "
+                    "on.  At every start and every hour it checks them again (putting back anything changed "
+                    "on the PC) and syncs with the internet time server - this works with this app closed.  "
+                    "While this app is running it also sets the PC's clock to this PC's when it is more than "
+                    "2 minutes out.\n\nIf it can't be done you'll see a warning here.")
+        else:
+            text = (f"{name}'s PC stops correcting its clock.  Its automatic time setting goes back to what it "
+                    "was before you ticked this (manual stays manual, automatic stays automatic); the time and "
+                    "time zone stay as they are now.\n\nYou will still be warned if its clock or time zone "
+                    "differs from this PC's.")
+        r = QMessageBox.question(self, "Keep child system clock aligned", text,
+                                 QMessageBox.Ok | QMessageBox.Cancel, QMessageBox.Ok)
+        return r == QMessageBox.Ok
 
     def _clicked(self, button):
         state = next((s for s, rb in self.radios.items() if rb is button), None)

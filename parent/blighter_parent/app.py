@@ -225,6 +225,7 @@ class MainWindow(QMainWindow):
     collector_class = Collector
     activity_class = ActivityTab
     rules_class = RulesTab
+    controls_class = ControlsTab
     docs_url = DOCS_URL
     privacy_url = PRIVACY_URL
 
@@ -290,7 +291,7 @@ class MainWindow(QMainWindow):
         # ---- tabs
         self.rules = self.rules_class(self.remotes, self.store)
         self.activity = self.activity_class(self.collector)
-        self.controls = ControlsTab(self.remotes)
+        self.controls = self.controls_class(self.remotes)
         self.pc_tab = PCTab(self.remotes)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.rules, "Filters")
