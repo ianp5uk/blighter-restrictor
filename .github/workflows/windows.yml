@@ -501,6 +501,10 @@ jobs:
           $s = (Get-NetFirewallRule -Name BR-SSH-In | Get-NetFirewallAddressFilter).RemoteAddress -join ","
           Write-Host "BR-SSH-In remote addresses (home off): $s"
           if ($s -notmatch "LocalSubnet" -or $s -notmatch "192\.168\.77\.0") { throw "BR-SSH-In addresses wrong with home off: $s" }
+          # On a network marked Public: only the recorded home subnet.
+          $p = Get-NetFirewallRule -Name BR-SSH-In-Public
+          $s = ($p | Get-NetFirewallAddressFilter).RemoteAddress -join ","
+          if ("$($p.Profile)" -ne "Public" -or "$($p.Enabled)" -ne "True" -or $s -match "LocalSubnet|Any" -or $s -notmatch "192\.168\.77\.0") { throw "BR-SSH-In-Public wrong: $($p.Profile) $s" }
           $r = '{"mode":"allow-all-block-some","allow":[],"block":[".example.com"],"home_net":{"allowed":true,"subnets":["192.168.77.0/24","10.200.0.0/16"],"name":"CI net"}}' | & $h set | ConvertFrom-Json
           Write-Host "home on: $($r.message)"
           $a = (Get-NetFirewallRule -Name BR-HomeNet | Get-NetFirewallAddressFilter).RemoteAddress -join ","

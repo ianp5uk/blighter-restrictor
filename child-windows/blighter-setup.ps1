@@ -33,7 +33,7 @@
 #   7. replaces squid.conf with the Blighter one (old file backed up)
 #   8. turns on the whole-PC firewall, the proxy settings and the
 #      self-repair task (blighter-system.ps1 enable)
-#   9. offers to mark the current network as Private (needed for SSH);
+#   9. offers to mark the current network as Private (safest for SSH);
 #      the change is recorded so removal can undo it
 #
 # It takes 15-30 minutes in all.  It says so first, and says which steps are
@@ -489,8 +489,8 @@ if ($Remove) {
     } else { Write-Host "  No network types were changed by setup." }
 
     Say "SSH server"
-    # Blighter's SSH firewall rule (kept until now by blighter-system.ps1 disable).
-    Remove-NetFirewallRule -Name "BR-SSH-In" -ErrorAction SilentlyContinue
+    # Blighter's SSH firewall rules (kept until now by blighter-system.ps1 disable).
+    Remove-NetFirewallRule -Name "BR-SSH-In", "BR-SSH-In-Public" -ErrorAction SilentlyContinue
     # The "Find PCs" banner lines in sshd_config (since 1.4.0), whoever installed OpenSSH.
     if (Set-SshBanner $false) {
         Write-Host "Blighter's banner lines removed from sshd_config."
@@ -1062,10 +1062,10 @@ $profiles = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)
 foreach ($np in $profiles) {
     Write-Host ("  {0}: {1}" -f $np.Name, $np.NetworkCategory)
     if ($np.NetworkCategory -eq "Public") {
-        Write-Host "  The parent app can only connect while Windows calls the network 'Private'."
+        Write-Host "  The parent app connects most reliably while Windows calls the home network 'Private'."
         if ($NoMarkPrivate) {
             Write-Host "  Left as Public (as chosen)."
-            Note "The network '$($np.Name)' was left as Public - the parent app cannot connect until Windows calls the home network Private."
+            Note "The network '$($np.Name)' was left as Public - the parent app can only connect from the home network addresses recorded on the Filters tab."
         } elseif (Ask "  Is '$($np.Name)' your HOME network?  Mark it Private?" "y") {
             Set-NetConnectionProfile -InterfaceIndex $np.InterfaceIndex -NetworkCategory Private
             Add-Content -Path $NetFile -Value ("{0}`t{1}" -f $np.InterfaceAlias, "Public")

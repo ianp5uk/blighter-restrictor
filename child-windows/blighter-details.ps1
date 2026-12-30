@@ -8,7 +8,7 @@
 # and offers:
 #   1  check and repair the connection - OpenSSH and Squid services, the
 #      SSH firewall rule, the rest of the firewall (blighter-system.ps1
-#      repair) and the network type (must be "Private" for the parent app).
+#      repair) and the network type ("Private" is best for the parent app).
 #      The PC's SSH identity (host keys) is kept: it is how the parent app
 #      recognises this PC when its address changes.  The SSH banner the
 #      parent app's "Find PCs" reads is rewritten too (since 1.4.0), so it
@@ -98,7 +98,7 @@ function Repair-Connection {
     foreach ($np in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)) {
         Write-Host ("  Network '{0}': {1}" -f $np.Name, $np.NetworkCategory)
         if ("$($np.NetworkCategory)" -eq "Public") {
-            Write-Host "  The parent app can only connect while Windows calls the home network 'Private'."
+            Write-Host "  The parent app connects most reliably while Windows calls the home network 'Private'."
             $a = Read-Host "  Is '$($np.Name)' your HOME network?  Mark it Private? [Y/n]"
             if (-not $a -or $a -match '^[Yy]') {
                 Set-NetConnectionProfile -InterfaceIndex $np.InterfaceIndex -NetworkCategory Private

@@ -30,8 +30,8 @@
 #   * Incoming SSH (port 22) is allowed only from the local subnet or the
 #     recorded home network (HOME_NETS, even with home network access off -
 #     Windows sometimes works out "local subnet" wrongly after a cold start),
-#     and only when Windows calls the network "Private" (set your home Wi-Fi
-#     to Private).
+#     when Windows calls the network "Private".  On one it calls "Public" (any
+#     new or renamed network, at first) only from the recorded home network.
 #   * Every installed packaged app (the Microsoft Store, sign-in, Xbox,
 #     Store games...) may reach the PC itself (loopback exemption, since
 #     1.4.8), so they can use Squid.
@@ -210,28 +210,35 @@ function Set-BlighterRule($r, [string]$direction = "Outbound", [bool]$force = $t
     New-NetFirewallRule @p | Out-Null
 }
 
-function Get-SshAddresses {
-    # Windows' own "local subnet" plus the recorded home subnet(s).
-    return @(@("LocalSubnet") + @($RecordedNets))
+function Get-SshRules {
+    # On a network Windows calls Private: from its own "local subnet" and the
+    # recorded home subnet(s).  Windows calls any new or renamed network Public,
+    # so since 1.4.9 the recorded home subnets may also connect there; nobody
+    # else may, and Windows' own Public settings are not changed.
+    $ssh = @{ Program = "%SystemRoot%\System32\OpenSSH\sshd.exe"; Protocol = "TCP"; LocalPort = "22" }
+    $rules = @($ssh + @{ Name = "BR-SSH-In"; Display = "Blighter: parent app SSH (home network only)";
+                         RemoteAddress = @(@("LocalSubnet") + @($RecordedNets)); Profile = "Private" })
+    if (@($RecordedNets).Count) {
+        $rules += $ssh + @{ Name = "BR-SSH-In-Public"; Display = "Blighter: parent app SSH (home addresses, network marked Public)";
+                            RemoteAddress = @($RecordedNets); Profile = "Public" }
+    }
+    return $rules
 }
 
-function Get-SshRule {
-    return @{ Name = "BR-SSH-In"; Display = "Blighter: parent app SSH (home network only)";
-              Program = "%SystemRoot%\System32\OpenSSH\sshd.exe"; Protocol = "TCP"; LocalPort = "22";
-              RemoteAddress = (Get-SshAddresses); Profile = "Private" }
-}
-
-function Update-SshAddresses {
+function Update-SshRules {
     # Change the addresses in place (no delete / re-create), so the parent
     # app's open SSH session is not disturbed.
-    $rule = Get-NetFirewallRule -Name "BR-SSH-In" -ErrorAction SilentlyContinue
-    if (-not $rule) { return }
-    $want = @(Get-SshAddresses)
-    $have = @(($rule | Get-NetFirewallAddressFilter).RemoteAddress)
-    if (($have -join ",") -ne ($want -join ",")) {
-        Set-NetFirewallRule -Name "BR-SSH-In" -RemoteAddress $want
-        Write-BLog ("SSH allowed from: " + ($want -join " ") + ".")
+    $wanted = @(Get-SshRules)
+    foreach ($r in $wanted) {
+        $rule = Get-NetFirewallRule -Name $r.Name -ErrorAction SilentlyContinue
+        if (-not $rule) { Set-BlighterRule $r "Inbound" $true; Write-BLog "SSH firewall rule $($r.Name) created."; continue }
+        $have = @(($rule | Get-NetFirewallAddressFilter).RemoteAddress)
+        if (($have -join ",") -ne ($r.RemoteAddress -join ",")) {
+            Set-NetFirewallRule -Name $r.Name -RemoteAddress $r.RemoteAddress
+            Write-BLog ("$($r.Name): SSH allowed from " + ($r.RemoteAddress -join " ") + ".")
+        }
     }
+    if ($wanted.Count -lt 2) { Remove-NetFirewallRule -Name "BR-SSH-In-Public" -ErrorAction SilentlyContinue }
 }
 
 # Speed: Windows has hundreds of firewall rules (322 on a typical Windows 11
@@ -278,7 +285,7 @@ function Enable-Firewall([bool]$voice, [bool]$force = $true) {
     if (-not $voice) { Remove-NetFirewallRule -Name "BR-Voice" -ErrorAction SilentlyContinue }
     if (-not $HomeNets.Count) { Remove-NetFirewallRule -Name "BR-HomeNet" -ErrorAction SilentlyContinue }
     if ($control -ne "filtered") { Remove-NetFirewallRule -Name "BR-Direct-TCP", "BR-Direct-UDP" -ErrorAction SilentlyContinue }
-    Set-BlighterRule (Get-SshRule) "Inbound" $force
+    foreach ($r in Get-SshRules) { Set-BlighterRule $r "Inbound" $force }
     # Windows' own OpenSSH rule allows port 22 from anywhere on every profile - ours replaces it.
     # (Not recorded with the others: removal restores it from the "before" state.)
     Get-NetFirewallRule -Name $SshRuleWin -ErrorAction SilentlyContinue |
@@ -308,7 +315,7 @@ function Test-FirewallOk([bool]$voice, $all = $null) {
             if ($p.DefaultOutboundAction -ne "Allow") { $problems += "Outgoing traffic is not allowed by default under Open all ($($p.Name) profile)" }
         } elseif ($p.DefaultOutboundAction -ne "Block") { $problems += "Outgoing traffic is not blocked by default ($($p.Name) profile)" }
     }
-    $names = @((Get-WantedRules $voice).Name) + "BR-SSH-In"
+    $names = @((Get-WantedRules $voice).Name) + @((Get-SshRules).Name)
     foreach ($n in $names) {
         $r = $byName[$n]
         if (-not $r) { $problems += "Rule $n is missing" }
@@ -345,11 +352,11 @@ function Enable-RecordedRules {
 }
 
 function Disable-Firewall($pre) {
-    # Our SSH rule stays: blighter-setup.ps1 -Remove deletes it in its SSH
+    # Our SSH rules stay: blighter-setup.ps1 -Remove deletes them in its SSH
     # step, near the end, so a removal run over SSH keeps its connection
     # (and its output) for as long as possible.
     Get-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -ne "BR-SSH-In" } | Remove-NetFirewallRule
+        Where-Object { $_.Name -notlike "BR-SSH-In*" } | Remove-NetFirewallRule
     Enable-RecordedRules
     # Windows' own SSH rule: back on only if it was on before setup.
     if ($pre -and $pre.openssh_rule_enabled) {
@@ -642,7 +649,7 @@ $allowList = ("$(Get-Content $ModeFile -TotalCount 1 -ErrorAction SilentlyContin
 function Test-Off { return (Test-Path $OffFlag) -or (Test-Path $LegacyOff) }
 function Clear-Off { Remove-Item $OffFlag, $LegacyOff -Force -ErrorAction SilentlyContinue }
 # Home network subnets, only while the switch is on (checked again by the helper).
-# The recorded home subnets are also used for the SSH rule, switch on or off.
+# The recorded home subnets are also used for the SSH rules, switch on or off.
 $RecordedNets = @("$($conf.HOME_NETS)" -split '\s+' | Where-Object { $_ -match '^[0-9a-fA-F:.]+(/\d{1,3})?$' })
 $HomeNets = @()
 if ($conf.HOME_NET_ALLOWED -ne "no") { $HomeNets = $RecordedNets }
@@ -713,7 +720,7 @@ function Start-Filtering {
 }
 
 function Stop-Filtering($pre) {
-    # Everything back to "before", except our inbound SSH rule (parent app access).
+    # Everything back to "before", except our inbound SSH rules (parent app access).
     Get-NetFirewallRule -Group $Group -Direction Outbound -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Enable-RecordedRules
     Restore-FirewallDefaults $pre
@@ -765,7 +772,7 @@ switch ($Action) {
     }
     { $_ -in "options", "voice" } {
         # SSH stays on while switched off, so its addresses follow the settings now.
-        try { Update-SshAddresses } catch { Write-BLog "ERROR (SSH rule): $($_.Exception.Message)" }
+        try { Update-SshRules } catch { Write-BLog "ERROR (SSH rule): $($_.Exception.Message)" }
         if (Test-Off) { Write-BLog "Settings saved; they take effect when Blighter is switched back on."; return }
         $wanted = @(Get-WantedRules $voice)
         foreach ($n in "BR-Voice", "BR-HomeNet", "BR-Direct-TCP", "BR-Direct-UDP") {
@@ -800,10 +807,11 @@ switch ($Action) {
         # Each part separately, so one failure does not stop the others.
         try { Confirm-Services } catch { Write-BLog "ERROR (services): $($_.Exception.Message)" }
         try {
-            if (Get-NetFirewallRule -Name "BR-SSH-In" -ErrorAction SilentlyContinue) { Update-SshAddresses }
-            else { Set-BlighterRule (Get-SshRule) "Inbound" $true; Write-BLog "SSH firewall rule re-created." }
-            $r = Get-NetFirewallRule -Name "BR-SSH-In" -ErrorAction SilentlyContinue
-            if ($r -and "$($r.Enabled)" -ne "True") { Enable-NetFirewallRule -Name "BR-SSH-In"; Write-BLog "SSH firewall rule switched back on." }
+            Update-SshRules
+            foreach ($n in @((Get-SshRules).Name)) {
+                $r = Get-NetFirewallRule -Name $n -ErrorAction SilentlyContinue
+                if ($r -and "$($r.Enabled)" -ne "True") { Enable-NetFirewallRule -Name $n; Write-BLog "SSH firewall rule $n switched back on." }
+            }
         } catch { Write-BLog "ERROR (SSH rule): $($_.Exception.Message)" }
         if (-not (Test-Off)) {
             try {
@@ -859,7 +867,7 @@ switch ($Action) {
             foreach ($f in Get-NetFirewallPortFilter -All -ErrorAction SilentlyContinue) { $ports[$f.InstanceID] = $f }
             foreach ($f in Get-NetFirewallApplicationFilter -All -ErrorAction SilentlyContinue) { $apps[$f.InstanceID] = $f }
             foreach ($f in Get-NetFirewallServiceFilter -All -ErrorAction SilentlyContinue) { $svcs[$f.InstanceID] = $f }
-            if ($ours | Where-Object { $_.Name -eq "BR-HomeNet" -or $_.Name -eq "BR-SSH-In" }) {
+            if ($ours | Where-Object { $_.Name -eq "BR-HomeNet" -or $_.Name -like "BR-SSH-In*" }) {
                 foreach ($f in Get-NetFirewallAddressFilter -All -ErrorAction SilentlyContinue) { $addrs[$f.InstanceID] = $f }
             }
         }

@@ -388,7 +388,7 @@ begin
 
   { Home network }
   NetworkPage := CreateCustomPage(PasswordPage.ID, 'Home network',
-    'The parent app can only reach this PC on a network Windows calls "Private".');
+    'The parent app reaches this PC most reliably on a network Windows calls "Private".');
   T := AddLabel(NetworkPage, 'Windows calls this network "Public": ' + PublicNets + #13#10#13#10 +
     'If this is your home network, Blighter will mark it "Private" so the parent app can connect.  (Removing Blighter sets it back.)', 0);
   MarkPrivate := TNewCheckBox.Create(NetworkPage);

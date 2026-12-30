@@ -90,9 +90,10 @@ platform. I.e., Linux parent - Windows child and vice versa.
   *Open all* (since 1.4.1) outgoing traffic is allowed by default instead,
   so everything can go out; Filtered and Block all block it again.
 * allows incoming SSH only from the local network or the recorded home
-  network (even with home network access off), and only while Windows
-  calls the network **Private**. If the home Wi-Fi is set to *Public*, setup
-  offers to change it.
+  network (even with home network access off) while Windows calls the
+  network **Private**. Windows calls a new or renamed network *Public*; there
+  only the recorded home network is let in (since 1.4.9). If the home Wi-Fi is
+  set to *Public*, setup offers to change it.
 * points the child's proxy setting, and the Edge, Chrome, Brave, Vivaldi and
   Firefox proxy
   policies, at Squid (127.0.0.1:3128), and greys out Windows' proxy page
