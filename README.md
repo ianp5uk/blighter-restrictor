@@ -5,7 +5,7 @@ component (Ubuntu or Windows PCs), day-to-day use, limits, and how to
 build the packages (Linux and Windows).
 -->
 
-# Blighter Restrictor 1.4.8
+# Blighter Restrictor 1.4.9
 
 ## What is it?
 Monitor and restrict your children's web access on their Linux or Windows 10/11 PCs.
@@ -127,7 +127,7 @@ On the child's machine:
 ## Ubuntu 26.04 install
 ### On the parental system
 ```bash
-sudo apt install ./blighter-restrictor_1.4.8_all.deb
+sudo apt install ./blighter-restrictor_1.4.9_all.deb
 ```
  then start: 
 *Blighter Restrictor* from the app menu (or run `blighter-restrictor` from CLI).
@@ -139,7 +139,7 @@ should ideally **not** be an administrator. Supported: Ubuntu 26.04.
 Other Debian-based systems may work but aren't tested.
 
 ```bash
-sudo apt install ./blighter-child_1.4.8_all.deb     # also installs squid, openssh-server, nftables if missing
+sudo apt install ./blighter-child_1.4.9_all.deb     # also installs squid, openssh-server, nftables if missing
 sudo blighter-setup <child-username>                # e.g. sudo blighter-setup tom
 ```
 

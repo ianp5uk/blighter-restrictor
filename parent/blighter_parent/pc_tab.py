@@ -52,6 +52,7 @@ class PCTab(QWidget):
         self.remotes = remotes
         self.child = None
         self.busy = False
+        self.turn = 0         # goes up when a child is selected: older answers are left out (1.4.9)
         self.helper_version = None
 
         self.fields = {}
@@ -109,6 +110,8 @@ class PCTab(QWidget):
 
     def set_child(self, child):
         self.child = child
+        self.turn += 1
+        self.busy = False     # what is still being read is for the child before (since 1.4.9)
         self.helper_version = None
         for f in self.fields.values():
             f.setText("-")
@@ -125,7 +128,7 @@ class PCTab(QWidget):
             return
         if self.busy:
             return
-        child = self.child
+        child, turn = self.child, self.turn
         self._set_busy(True)
         self.status.emit(f"Reading settings from {child.name}'s PC…")
         for k in ("platform", "child_user", "child_is_admin", "squid_running", "squid_version",
@@ -134,7 +137,7 @@ class PCTab(QWidget):
             self.fields[k].setText("…")
 
         def got_cfg(cfg):
-            if child is not self.child:
+            if turn != self.turn:
                 return
             mode = MODE_NAMES.get(cfg.get("mode"), cfg.get("mode"))
             ctl = (cfg.get("control") or {}).get("state", domains.CONTROL_FILTERED)
@@ -152,17 +155,18 @@ class PCTab(QWidget):
             run_bg(lambda: self.remotes.get(child).status(), got_status, failed)
 
         def failed(msg):
+            if turn != self.turn:
+                return
             self._set_busy(False)
-            if child is self.child:
-                for f in self.fields.values():
-                    if f.text() == "…":
-                        f.setText("-")
+            for f in self.fields.values():
+                if f.text() == "…":
+                    f.setText("-")
             self.status.emit(msg)
 
         def got_status(st):
-            self._set_busy(False)
-            if child is not self.child:
+            if turn != self.turn:
                 return
+            self._set_busy(False)
             self.helper_version = st.get("helper_version")
             if st.get("control"):
                 self.control_known.emit(child.id, dict(st["control"], bypassed=bool(st.get("bypassed"))))
@@ -210,19 +214,21 @@ class PCTab(QWidget):
     def reload_squid(self):
         if not self.child or self.busy:
             return
-        child = self.child
+        child, turn = self.child, self.turn
         self._set_busy(True)
 
         def ok(res):
-            self._set_busy(False)
             msg = res.get("message", "")
             if res.get("errors"):
                 msg += ": " + " ".join(res["errors"])[:300]
             self.status.emit(f"{child.name}: {msg}")
-            self.refresh()
+            if turn == self.turn:
+                self._set_busy(False)
+                self.refresh()
 
         def err(msg):
-            self._set_busy(False)
+            if turn == self.turn:
+                self._set_busy(False)
             self.status.emit(msg)
 
         run_bg(lambda: self.remotes.get(child).reload(), ok, err)

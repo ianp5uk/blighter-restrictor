@@ -52,6 +52,7 @@ jobs:
           QT_QPA_PLATFORM=offscreen python3 -m unittest tests/test_clock_report.py -v
           python3 -m unittest discover -s tests -p "test_lockout.py"
           QT_QPA_PLATFORM=offscreen python3 tests/test_connection_parent.py -v
+          QT_QPA_PLATFORM=offscreen python3 tests/test_pc_tab.py -v
       - name: Install the child package (dependencies resolve)
         run: |
           ver=$(grep -oP '^VERSION = "\K[^"]+' child/files/usr/sbin/blighter-apply)
