@@ -299,7 +299,7 @@ def clean_subnets(items):
         if text in out:
             continue
         if not is_private_net(net):
-            warnings.append(f"{text} is not a private (home) range - websites in it would bypass the filter")
+            warnings.append(f"{text} is not normally a private (home) range. This may be a security risk.")
         out.append(text)
     return out, errors, warnings
 

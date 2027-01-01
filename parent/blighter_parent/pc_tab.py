@@ -194,15 +194,7 @@ class PCTab(QWidget):
             f["firewall_active"].setText(_flag(st.get("firewall_active"), no=(
                 "No - switched off on the PC" if st.get("bypassed") else "No - child can bypass Squid")))
             f["voice_udp"].setText("Yes" if st.get("voice_udp") == "yes" else "No")
-            h = st.get("home_net")
-            if h is None:
-                f["home_net"].setText("- (PC older than 1.2.3)")
-            elif h.get("allowed") and h.get("subnets"):
-                f["home_net"].setText("Yes - " + ", ".join(h["subnets"]) + (f"  ({h['name']})" if h.get("name") else ""))
-            elif h.get("allowed"):
-                f["home_net"].setText("On, but no home network set (Filters tab)")
-            else:
-                f["home_net"].setText("No")
+            self._show_home(st.get("home_net"))
             f["proxy_locked"].setText(_flag(st.get("proxy_locked")) + (
                 "  (browser policies; Windows proxy page locked)" if win else ""))
             f["helper_version"].setText(st.get("helper_version", "?"))
@@ -210,6 +202,18 @@ class PCTab(QWidget):
             self.status.emit(f"Configuration read from {child.name}'s PC.")
 
         run_bg(lambda: self.remotes.get(child).get(), got_cfg, failed)
+
+    def _show_home(self, h):
+        """The home network setting, as the PC has it."""
+        if h is None:
+            text = "- (PC older than 1.2.3)"
+        elif h.get("allowed") and h.get("subnets"):
+            text = "Yes - " + ", ".join(h["subnets"]) + (f"  ({h['name']})" if h.get("name") else "")
+        elif h.get("allowed"):
+            text = "On, but no home network set (Filters tab)"
+        else:
+            text = "No"
+        self.fields["home_net"].setText(text)
 
     def reload_squid(self):
         if not self.child or self.busy:

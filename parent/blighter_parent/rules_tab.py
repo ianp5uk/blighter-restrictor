@@ -52,7 +52,7 @@
 import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QColor, QFontDatabase
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QMessageBox, QPlainTextEdit,
                                QPushButton, QRadioButton, QSplitter, QVBoxLayout,
@@ -318,7 +318,7 @@ class RulesTab(QWidget):
                 errors.append(e)
                 self.issues.addItem(f"ERROR Home network - {e}")
             for w in warns:
-                self.issues.addItem(f"Warning: home network - {w}")
+                self._warn(f"Warning: your network - {w}")
             if self.cb_home.isChecked() and not nets and not errs:
                 self.issues.addItem("Note: home network access is on but no home network is given - "
                                     "press 'Use current network' or type its subnet.")
@@ -326,6 +326,11 @@ class RulesTab(QWidget):
                 domains.clean_list(self.allow_edit.toPlainText().splitlines())[0]):
             self.issues.addItem("Note: the allow list is empty - every site will be blocked.")
         return not errors
+
+    def _warn(self, text):
+        """A warning below the lists, in red."""
+        self.issues.addItem(text)
+        self.issues.item(self.issues.count() - 1).setForeground(QColor("#c0392b"))
 
     def _set_tips(self, tip_discord, tip_home, tip_opera):
         self.cb_discord.setToolTip(tip_discord)
