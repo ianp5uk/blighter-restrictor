@@ -10,6 +10,8 @@
 # "Mode in force" also shows the Controls tab's switch when it is not
 # Filtered (Block all / Open all, since 1.3.0, which replaced the Pause /
 # Resume buttons that were here).
+# A check that failed on the PC shows "Not known" and why, not "No" (since
+# 1.4.10, with a child part that says so).
 # Buttons are greyed out while a request to the PC is running.
 # Ubuntu and Windows PCs report the same fields; on Windows the
 # firewall covers the whole PC rather than only the child's account.
@@ -24,6 +26,8 @@
 # any later version.  It is distributed WITHOUT ANY WARRANTY; see the
 # LICENSE file or <https://www.gnu.org/licenses/> for details.
 # -----------------------------------------------------------------------------
+
+import html
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QFontDatabase
@@ -41,6 +45,17 @@ MODE_NAMES = {domains.MODE_BLOCKLIST: "Allow all, block some",
 def _flag(ok, yes="Yes", no="No"):
     colour = "#27ae60" if ok else "#c0392b"
     return f"<span style='color:{colour}'><b>{yes if ok else no}</b></span>"
+
+
+def unknown(status, key):
+    """Why the PC could not tell, or "" if it could (and from older child parts, which never say)."""
+    why = (status.get("unknown") or {}).get(key)
+    return f"the check failed on the PC: {why}" if why else ""
+
+
+def state_word(status, key, yes, no):
+    """For one-line messages: yes, no or "not known"."""
+    return "not known (the check failed on the PC)" if unknown(status, key) else yes if status.get(key) else no
 
 
 class PCTab(QWidget):
@@ -178,7 +193,11 @@ class PCTab(QWidget):
                 "" if same_user(st.get("child_user"), child.child_user, st.get("platform")) else
                 f"  <span style='color:#c0392b'>(app expects '{child.child_user}')</span>"))
             adm = st.get("child_is_admin")
-            f["child_is_admin"].setText("-" if adm is None else _flag(not adm, yes="No", no="YES"))
+            def show(key, text):
+                why = unknown(st, key)
+                f[key].setText(f"<span style='color:#b9770e'><b>Not known</b></span> - {html.escape(why)}" if why else text)
+
+            show("child_is_admin", "-" if adm is None else _flag(not adm, yes="No", no="YES"))
             notes = []
             if adm:
                 notes.append(ADMIN_WARNING)
@@ -188,14 +207,14 @@ class PCTab(QWidget):
                              "Windows' network settings.")
             notes += [w for w in st.get("warnings", []) if "ADMINISTRATOR" not in w]
             self.warning.setText("\n\n".join(notes))
-            f["squid_running"].setText(_flag(st.get("squid_running")))
+            show("squid_running", _flag(st.get("squid_running")))
             f["squid_version"].setText(st.get("squid_version", "?"))
             f["squid_conf_managed"].setText(_flag(st.get("squid_conf_managed")))
-            f["firewall_active"].setText(_flag(st.get("firewall_active"), no=(
+            show("firewall_active", _flag(st.get("firewall_active"), no=(
                 "No - switched off on the PC" if st.get("bypassed") else "No - child can bypass Squid")))
             f["voice_udp"].setText("Yes" if st.get("voice_udp") == "yes" else "No")
             self._show_home(st.get("home_net"))
-            f["proxy_locked"].setText(_flag(st.get("proxy_locked")) + (
+            show("proxy_locked", _flag(st.get("proxy_locked")) + (
                 "  (browser policies; Windows proxy page locked)" if win else ""))
             f["helper_version"].setText(st.get("helper_version", "?"))
             self.texts["firewall_rules"].setPlainText(st.get("firewall_rules", ""))

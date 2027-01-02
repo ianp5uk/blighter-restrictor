@@ -107,7 +107,7 @@ from .collector import Collector
 from .config_store import Store, config_dir
 from .controls_tab import ControlsTab, clock_report
 from .dialogs import ChildDialog, ReconnectDialog, ask_password
-from .pc_tab import PCTab
+from .pc_tab import PCTab, state_word
 from .remote import RemoteManager, is_reachable, search_allowed, writes_in_flight
 from .rules_tab import RulesTab
 from .shared import domains
@@ -790,8 +790,8 @@ class MainWindow(QMainWindow):
         self.say(f"Testing connection to {c.name}'s PC (this can take up to a minute)…")
 
         def ok(st):
-            self.say(f"{c.name}: connected - Squid {'running' if st.get('squid_running') else 'NOT running'}, "
-                     f"firewall {'active' if st.get('firewall_active') else 'NOT active'}"
+            self.say(f"{c.name}: connected - Squid {state_word(st, 'squid_running', 'running', 'NOT running')}, "
+                     f"firewall {state_word(st, 'firewall_active', 'active', 'NOT active')}"
                      + (".  WARNING: the child is an administrator on that PC."
                         if st.get("child_is_admin") else "."))
 

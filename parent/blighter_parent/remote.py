@@ -64,6 +64,9 @@ _SAFE_ARG = re.compile(r"^[A-Za-z0-9_.:-]{1,32}$")   # ":" for "extend HH:MM" (1
 
 
 # Helper commands that change the PC; the app waits for these when closing.
+# In the messages of a command that was sent, but not answered:
+NO_ANSWER, LOST = "did not answer within", " lost: "
+
 WRITE_COMMANDS = {"set", "reload", "filtered", "block", "open", "logout", "shutdown", "restart",
                   "action", "login-set", "extend"}
 _writes = 0
@@ -286,6 +289,27 @@ class Remote:
             except Exception:
                 pass
 
+    @staticmethod
+    def _start(client, cmd, timeout):
+        """exec_command with a limit on all of it: paramiko waits for ever for the
+        PC to say that the command started, if the PC goes away just then."""
+        late = threading.Event()
+
+        def give_up():
+            late.set()
+            client.close()
+        timer = threading.Timer(timeout, give_up)
+        timer.daemon = True
+        timer.start()
+        try:
+            return client.exec_command(cmd, timeout=timeout)
+        except Exception:
+            if late.is_set():
+                raise TimeoutError()
+            raise
+        finally:
+            timer.cancel()
+
     def _run_helper(self, args, stdin_text, timeout):
         self.last_used = time.monotonic()
         with self._lock:
@@ -293,12 +317,14 @@ class Remote:
                 client = self._connect()
                 cmd = self._command(args)
                 try:
-                    stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+                    stdin, stdout, stderr = self._start(client, cmd, timeout)
                     if stdin_text is not None:
                         stdin.write(stdin_text)
                     stdin.channel.shutdown_write()
                     out = stdout.read().decode("utf-8", "replace")
                     err = stderr.read().decode("utf-8", "replace")
+                    if not stdout.channel.status_event.wait(timeout):    # recv_exit_status has no limit
+                        raise TimeoutError()
                     code = stdout.channel.recv_exit_status()
                     self.last_used = time.monotonic()
                     break
@@ -310,13 +336,13 @@ class Remote:
                     except Exception:
                         pass
                     self._client = None
-                    raise RemoteError(f"{self.child.name}'s PC did not answer within {timeout} seconds.  "
+                    raise RemoteError(f"{self.child.name}'s PC {NO_ANSWER} {timeout} seconds.  "
                                       "It may be busy (for example installing updates) - try again shortly.")
                 except (paramiko.SSHException, EOFError, OSError) as e:
                     # Connection went stale (PC slept) - reconnect once.
                     self._client = None
                     if attempt == 2:
-                        raise RemoteError(f"Connection to {self.child.ip} lost: {e}")
+                        raise RemoteError(f"Connection to {self.child.ip}{LOST}{e}")
         if self.windows:
             if "is not recognized" in err or "cannot find the path" in err.lower():
                 raise RemoteError("The Blighter child component is not installed on that Windows PC.  "

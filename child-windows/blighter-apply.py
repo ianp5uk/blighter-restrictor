@@ -430,6 +430,19 @@ def squid_running():
     return service_state() == "RUNNING" and squid_process_alive()
 
 
+def squid_check():
+    """(running, why that is not known or "").  sc.exe's 1060: there is no such service."""
+    for cmd, no in ((["sc.exe", "query", SERVICE], 1060), (["tasklist.exe", "/FI", "IMAGENAME eq squid.exe", "/NH"], 0)):
+        code, text = run(cmd)
+        if code not in (0, no):
+            return False, _why(cmd[0], code, text)
+    return squid_running(), ""
+
+
+def _why(what, code, text):
+    return f"{what} gave error {code}: {' '.join(text.split())[-200:]}".rstrip(": ")
+
+
 def restart_service():
     run(["net.exe", "stop", SERVICE], timeout=60)
     code, msg = run(["net.exe", "start", SERVICE], timeout=60)
@@ -472,9 +485,13 @@ def system_status():
                       "-ExecutionPolicy", "Bypass", "-File", SYSTEM_PS1, "status"], timeout=120)
     start = text.find("{")
     try:
-        return json.loads(text[start:]) if start >= 0 else {}
+        if start >= 0:
+            return json.loads(text[start:])
     except ValueError:
-        return {"firewall_rules": "Could not read firewall status:\n" + text[-1500:]}
+        pass
+    why = _why("PowerShell", code, text)
+    return {"firewall_rules": "Could not read firewall status:\n" + text[-1500:],
+            "unknown": {k: why for k in ("firewall_active", "proxy_locked", "child_is_admin")}}
 
 
 def cmd_get():
@@ -499,6 +516,10 @@ def cmd_get():
 def cmd_status():
     child = child_conf()
     sysst = system_status()
+    unknown = {k: v for k, v in (sysst.get("unknown") or {}).items() if v}
+    running, why = squid_check()
+    if why:
+        unknown["squid_running"] = why
     _, ver = run([SQUID_EXE, "-v"])
     out({
         "helper_version": VERSION,
@@ -509,7 +530,8 @@ def cmd_status():
         "child_user": child.get("CHILD_USER", "?"),
         "voice_udp": child.get("ALLOW_VOICE_UDP", "yes"),
         "squid_version": ver.splitlines()[0] if ver else "?",
-        "squid_running": squid_running(),
+        "squid_running": running,
+        "unknown": unknown,                  # checks that failed, and why (since 1.4.10)
         "squid_conf_managed": "Blighter Restrictor" in read(SQUID_CONF)[:600],
         "firewall_active": bool(sysst.get("firewall_active")),
         "firewall_rules": sysst.get("firewall_rules", "Firewall status unavailable"),

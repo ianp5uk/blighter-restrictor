@@ -849,6 +849,12 @@ switch ($Action) {
         $adminSids = @(Get-AdminSids)
         $childAdmin = $null
         if ($conf.CHILD_SID) { $childAdmin = $adminSids -contains $conf.CHILD_SID }
+        # Empty answers mean that Windows did not tell, not that the answer is "no".
+        $unknown = @{}
+        if (-not $adminSids.Count) { $unknown.child_is_admin = "Windows did not list the administrators"; $childAdmin = $null }
+        if (-not $all.Count) { $unknown.firewall_active = "Windows did not list its firewall rules" }
+        if (-not @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction SilentlyContinue).Count) {
+            $unknown.firewall_active = "Windows did not tell the firewall's state" }
         if ($childAdmin) { $warnings += "The child's account is an ADMINISTRATOR - they can undo all of this." }
         $prof = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name): $($_.NetworkCategory)" })
         $lines = @()
@@ -891,7 +897,7 @@ switch ($Action) {
         $osv = (Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue)
         [pscustomobject]@{
             off             = $off
-            firewall_active = ($problems.Count -eq 0)
+            firewall_active = ($problems.Count -eq 0 -and -not $unknown.firewall_active)
             firewall_rules  = ($lines -join "`n")
             proxy_locked    = (Test-ProxyPolicies)
             child_is_admin  = $childAdmin
@@ -899,6 +905,7 @@ switch ($Action) {
             network_profile = ($prof -join "; ")
             os_version      = if ($osv) { "$($osv.Caption) ($($osv.Version))" } else { "Windows" }
             warnings        = $warnings
+            unknown         = $unknown
         } | ConvertTo-Json -Depth 4 -Compress
     }
 }

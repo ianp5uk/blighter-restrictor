@@ -26,7 +26,9 @@
 #     9:05 becomes 09:05, 00:00 is only a start and 24:00 only an end, and a
 #     bad time is marked red and can't be applied.  A strip for each day
 #     shows the allowed (green) and locked (grey) times.  "Extra time"
-#     allows logging in until a chosen time today and ends by itself.
+#     allows logging in until a chosen time today and ends by itself; its box
+#     shows the time set on the selected child's PC until that has passed or
+#     was ended (since 1.4.10; before, what was typed for the last child).
 #     Login times follow the PC's own clock, so when the PC is read the tab
 #     compares that clock with this one and warns if they differ by more
 #     than 2 minutes (since 1.4.3; since 1.4.6 in local time, and also if
@@ -69,7 +71,7 @@
 # LICENSE file or <https://www.gnu.org/licenses/> for details.
 # -----------------------------------------------------------------------------
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimeZone, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, QTimeZone, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton,
@@ -80,6 +82,7 @@ import sys
 import time
 from datetime import datetime
 
+from .remote import LOST, NO_ANSWER
 from .shared import domains, lockout
 from .workers import run_bg
 
@@ -112,6 +115,7 @@ SHORT_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 CLOCK_LIMIT = 120          # seconds: warn if the PC's clock differs from this one by more
 CLOCK_MAX_WAIT = 60        # seconds: a slower reply can't measure it well enough
 DEFAULT_PERIOD = ("07:00", "21:00")
+DEFAULT_EXTRA = "22:00"
 ALLOWED_COLOUR = QColor("#2e9d4f")
 LOCKED_COLOUR = QColor("#b9b9b9")
 
@@ -413,6 +417,11 @@ class ControlsTab(QWidget):
         self.remotes = remotes
         self.child = None
         self.busy = False
+        self._extras = {}            # child id -> when the extra time set on that PC ends, as last read
+        self._extra_typed = False    # a time was typed and not allowed yet
+        self._extending = False      # extra time is being set or ended now
+        self._extra_timer = QTimer(self, singleShot=True)
+        self._extra_timer.timeout.connect(self._extra_over)
         self.known = None          # last control info read from the PC
         self.login = None          # last login times info read from the PC (1.4.0+)
         self.dirty = False
@@ -558,7 +567,8 @@ class ControlsTab(QWidget):
         xrow = QHBoxLayout()
         xrow.addWidget(QLabel("Extra time: allow logging in until"))
         self.extra_time = TimeField(lambda *_: self._enable() if hasattr(self, "btn_read") else None)
-        self.extra_time.setText("22:00")
+        self.extra_time.setText(DEFAULT_EXTRA)
+        self.extra_time.textEdited.connect(self._extra_edited)
         xrow.addWidget(self.extra_time)
         xrow.addWidget(QLabel("today"))
         self.b_extra = QPushButton("Allow")
@@ -675,8 +685,11 @@ class ControlsTab(QWidget):
         self.time_error.setVisible(bool(bad))
         self.b_apply_login.setEnabled(has_login and self.dirty and not bad)
         self.b_undo_login.setEnabled(has_login and self.dirty)
-        live = has_login and bool(self.login.get("limited"))
-        self.extra_time.setEnabled(live)
+        login = self.login or {}
+        limited = bool(login.get("limited", (login.get("schedule") or {}).get("enabled")))
+        # Typing never has to wait for the PC, except while this very time is being set.
+        self.extra_time.setEnabled(self.child is not None and limited and not self._extending)
+        live = has_login and limited
         self.b_extra.setEnabled(live and bool(self.extra_time.value()))
         self.b_extra_end.setEnabled(live and bool(self.login.get("extension")))
         has_time = has_login and bool(self.login.get("time"))
@@ -719,6 +732,33 @@ class ControlsTab(QWidget):
         self.control_known.emit(child.id, dict(info))
         self._enable()
 
+    # ---- the extra time box -------------------------------------------------------------
+    def _extra_edited(self, _text):
+        self._extra_typed = True
+
+    def _show_extra(self):
+        """The time set on this child's PC, unless another is being typed."""
+        now, cid = datetime.now(), self.child.id if self.child else None
+        login = self.login or {}
+        if "extension" in login:                 # without it: the PC was not asked, keep what is known
+            at = lockout.parse_hhmm(login["extension"] or "")
+            self._extras[cid] = None if at is None else now.replace(hour=at // 60, minute=at % 60, second=0, microsecond=0)
+        until = self._extras.get(cid)
+        on = bool(until) and until > now
+        if on:
+            self._extra_timer.start(min(int((until - now).total_seconds() * 1000) + 5000, 24 * 3600 * 1000))
+        else:
+            self._extra_timer.stop()
+        if not self._extra_typed:
+            self.extra_time.setText(until.strftime("%H:%M") if on else DEFAULT_EXTRA)
+
+    def _extra_over(self):
+        self._extras.pop(self.child.id if self.child else None, None)
+        if self.login and self.login.get("extension"):
+            self.login = dict(self.login, extension="")
+        self._show_extra()
+        self.refresh()
+
     def _show_known(self):
         """Put the radio buttons back to what the PC last said (after a failure)."""
         if self.known and self.child:
@@ -754,6 +794,7 @@ class ControlsTab(QWidget):
             self.time_label.setText(f"{self._name()}'s PC: time zone {t.get('tz') or '?'}, automatic time "
                                     f"setting {auto}.{when}")
         self._draw_strips()
+        self._show_extra()
         if login is None:
             self.login_label.setText("")
             self.pending_label.setText("")
@@ -861,18 +902,31 @@ class ControlsTab(QWidget):
         if not end and not until:
             QMessageBox.warning(self, "Extra time", self.extra_time.error or "Type a time as HH:MM.")
             return
+        self._extending = True
         tag = self._begin()
 
+        def finished():
+            if tag == (self.child, self._seq):
+                self._extending = False
+            return self._end(tag)
+
         def ok(res):
-            mine = self._end(tag)
+            mine = finished()
             self.status.emit(f"{child.name}: {res.get('message', '')}")
+            if mine and res.get("ok"):
+                self._extra_typed = False
             if mine and res.get("login"):
                 self._show_login(res["login"], keep_edits=True)
             if not res.get("ok"):
                 QMessageBox.warning(self, "Extra time", f"{child.name}: {res.get('message', '')}")
 
         def err(msg):
-            self._end(tag)
+            mine = finished()
+            if NO_ANSWER in msg or LOST in msg:
+                # It was sent, so only the PC knows whether it was done.
+                msg += "\n\nThe PC may or may not have done it, so the app is reading the PC again to find out."
+                if mine:
+                    self.refresh()
             QMessageBox.critical(self, "Extra time", f"{child.name}: {msg}")
 
         run_bg(lambda: self.remotes.get(child).extend(until), ok, err)
@@ -884,6 +938,7 @@ class ControlsTab(QWidget):
         self.child = child
         self.known = None
         self.dirty = False
+        self._extra_typed = self._extending = False
         self.group.setExclusive(False)
         for rb in self.radios.values():
             rb.setChecked(False)

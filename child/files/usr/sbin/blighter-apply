@@ -351,6 +351,18 @@ def squid_parse():
     return run(["squid", "-k", "parse", "-f", SQUID_CONF])
 
 
+def squid_check():
+    """(running, why that is not known or "").  systemctl's 3 = not running, 4 = no such service."""
+    if not have_systemd():
+        return squid_running(), ""
+    code, text = run(["systemctl", "is-active", "squid"])
+    return code == 0, "" if code in (0, 3, 4) else _why("systemctl", code, text)
+
+
+def _why(what, code, text):
+    return f"{what} gave error {code}: {' '.join(text.split())[-200:]}".rstrip(": ")
+
+
 def squid_running():
     if have_systemd():
         return run(["systemctl", "is-active", "--quiet", "squid"])[0] == 0
@@ -403,8 +415,16 @@ def cmd_status():
     code, fw = run(["nft", "list", "table", "inet", "blighter"])
     _, ver = run(["squid", "-v"])
     user = child.get("CHILD_USER", "?")
-    _, groups = run(["id", "-nG", user])
-    is_admin = bool(set(groups.split()) & {"sudo", "admin", "wheel"}) if user != "?" else None
+    id_code, groups = run(["id", "-nG", user])
+    is_admin = bool(set(groups.split()) & {"sudo", "admin", "wheel"}) if user != "?" and id_code == 0 else None
+    unknown = {}                                # checks that failed, and why (since 1.4.10)
+    if user != "?" and id_code != 0:
+        unknown["child_is_admin"] = _why("id", id_code, groups)
+    if code != 0 and "No such file" not in fw:
+        unknown["firewall_active"] = _why("nft", code, fw)
+    running, why = squid_check()
+    if why:
+        unknown["squid_running"] = why
     warnings = ([f"The child's account '{user}' is an ADMINISTRATOR (sudo) - they can undo all of this."]
                 if is_admin else [])
     out({
@@ -416,11 +436,12 @@ def cmd_status():
         "child_user": child.get("CHILD_USER", "?"),
         "voice_udp": child.get("ALLOW_VOICE_UDP", "yes"),
         "squid_version": ver.splitlines()[0] if ver else "?",
-        "squid_running": squid_running(),
+        "squid_running": running,
+        "unknown": unknown,
         "squid_conf_managed": "Blighter Restrictor" in read(SQUID_CONF)[:400],
         "firewall_active": code == 0,
         "bypassed": False,
-        "firewall_rules": control_banner() + (fw if code == 0 else "Firewall table not loaded"),
+        "firewall_rules": control_banner() + (fw if code == 0 else unknown.get("firewall_active") or "Firewall table not loaded"),
         "proxy_locked": os.path.exists("/etc/dconf/db/local.d/locks/00-blighter-proxy"),
         "control": read_control(),
         "home_net": home_net(),

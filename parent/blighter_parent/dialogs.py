@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFo
 
 from . import discovery
 from .config_store import Child
+from .pc_tab import state_word
 from .remote import IdentityChanged, Remote
 from .shared import admin_warning_html, same_user
 from .workers import run_bg
@@ -242,8 +243,8 @@ class ChildDialog(FitDialog):
             msg = (f"<span style='color:#27ae60'><b>Connected</b></span> ({system}). "
                    f"The PC filters user <b>{st.get('child_user')}</b>; "
                    f"{st.get('squid_version')}; Squid "
-                   f"{'running' if st.get('squid_running') else '<b>NOT running</b>'}; firewall "
-                   f"{'active' if st.get('firewall_active') else '<b>NOT active</b>'}.")
+                   f"{state_word(st, 'squid_running', 'running', '<b>NOT running</b>')}; firewall "
+                   f"{state_word(st, 'firewall_active', 'active', '<b>NOT active</b>')}.")
             if not same_user(st.get("child_user"), child.child_user, st.get("platform")):
                 msg += (f"<br><span style='color:#c0392b'>Warning: the PC was set up for "
                         f"'{st.get('child_user')}', not '{child.child_user}'.</span>")
